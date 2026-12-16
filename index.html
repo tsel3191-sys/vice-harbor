@@ -135,6 +135,15 @@
       #swimTag{position:absolute;left:50%;transform:translateX(-50%);top:calc(112px + env(safe-area-inset-top));padding:6px 14px;font-size:11px;font-weight:800;letter-spacing:.2em;color:#8fd8ff;display:none;}
       #toast{position:absolute;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top));padding:9px 18px;font-family:"Arial Black","Archivo Black",system-ui,sans-serif;font-size:19px;letter-spacing:.06em;color:#fff;opacity:0;transition:opacity .25s;white-space:nowrap;}
       #toast.pop{opacity:1;}
+      /* PvP feedback: damage vignette, hit direction, hitmarker, WASTED */
+      #pvpFlash{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,rgba(255,30,20,.55) 100%);}
+      #hitDir{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0;}
+      #hitDir span{position:absolute;left:-14px;top:-118px;font-size:30px;color:#ff3b30;text-shadow:0 2px 8px rgba(0,0,0,.8);}
+      #hitMarker{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);font-size:26px;font-weight:900;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.85);opacity:0;pointer-events:none;}
+      #hitMarker.kill{color:#ff3b30;font-size:34px;}
+      #pvpWasted{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;}
+      #pvpWasted .big{font-family:"Arial Black","Archivo Black",system-ui,sans-serif;font-size:min(15vw,84px);letter-spacing:.14em;color:#ff3b30;text-shadow:0 4px 24px rgba(0,0,0,.85);}
+      #pvpWasted .sub2{font-size:16px;font-weight:800;letter-spacing:.18em;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.9);}
       #prompt{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));padding:8px 16px;font-weight:800;font-size:13.5px;letter-spacing:.04em;display:none;}
       #prompt b{color:var(--teal);}
       /* Mason conversation: his line plus exactly two things you can say */
@@ -397,6 +406,10 @@
       <div id="robWrap" class="plate"><span>ROBBING THE REGISTER — STAY AT THE TILL!</span><div id="robBar"><div id="robFill"></div></div></div>
       <div id="swimTag" class="plate">SWIMMING · SHIFT = FAST</div>
       <div id="toast" class="plate"></div>
+      <div id="pvpFlash"></div>
+      <div id="hitDir"><span>▲</span></div>
+      <div id="hitMarker">+</div>
+      <div id="pvpWasted"><div class="big">WASTED</div><div class="sub2" id="pvpWastedSub"></div></div>
       <div id="prompt" class="plate"></div>
       <div id="objective" class="plate">Hit <b>START</b> — <b>VICE TOWER</b> is west of the park.</div>
       <div id="speedo" class="plate"><div id="speedVal">0</div><small>MPH</small></div>
@@ -479,6 +492,7 @@
           <div><b>M / MAP</b> Full map — click an icon, follow the dashed arrow</div>
           <div><b>BASKETBALL</b> East beach court · E play Marcus 1v1 · make it take it · F crossover · E tap-tap timed shot · win $500</div>
           <div><b>HEISTS</b> Jewelers E smash glass · Aurum Tower lasers + vault charge — grab the gold = 5 stars + police helicopters · sell at HARBOR PAWN</div>
+          <div><b>PVP</b> Other players are fair game — shoot them, Nerf-bonk them, or run them over. Kills count on the board; respawn in the park, cash kept</div>
           <div><b>LEADERBOARD</b> Board in the spawn park · L for the full board · progress auto-saves</div>
           <div><b>BUSTED</b> 30s jail cell · E break the window to escape</div>
           <div><b>YACHT PARTIES</b> 6 party groups on the water · best at night (9)</div>
@@ -8340,6 +8354,18 @@
         if (wp.fly || wp.down) return;
         if (nearT(wp.x,wp.z)) list.push({ kind:'wander', ref:wp, x:wp.x, z:wp.z, y:wp.baseY+1.15, r:0.85, vx:0, vz:0 });
       });
+      /* other PLAYERS are targets too (PvP): capsule at their avatar,
+         velocity from their heading/speed for aim lead. Dead players
+         and spawn-protected players can't be hit. */
+      if (typeof MP !== 'undefined' && MP.remotes){
+        for (var pk in MP.remotes){
+          var rp = MP.remotes[pk];
+          if (!rp || rp.dead || rp.prot) continue;
+          if (nearT(rp.cx, rp.cz))
+            list.push({ kind:'player', ref:rp, x:rp.cx, z:rp.cz, y:rp.cy + 1.15, r:0.85,
+              vx: Math.sin(rp.try_) * (rp.speed || 0), vz: Math.cos(rp.try_) * (rp.speed || 0) });
+        }
+      }
       police.forEach(function(v){
         list.push({ kind:'police', ref:v, x:v.x, z:v.z, y:0.85, r:2.1,
           vx: Math.sin(v.heading)*v.speed, vz: Math.cos(v.heading)*v.speed });
@@ -8419,6 +8445,7 @@
       nerfCrime('NERFED THE COPS — SLOWED!');
     }
     function fireNerf(){
+      if (typeof PVP !== 'undefined' && (PVP.dead || PVP.stunT > 0)) return;
       if (typeof masonDialogueOpen !== 'undefined' && masonDialogueOpen) return;
       if (S.mode !== 'play' || !nerfEquipped() || S.inCar || S.swimming || player.climbing || nerfCooldown > 0) return;
       nerfCooldown = 0.24; nerfRecoil = 1;
@@ -8499,8 +8526,16 @@
             } else if (ddx*ddx + ddz*ddz < t.r*t.r && dart.y > t.y-1.05 && dart.y < t.y+0.95){
               var hl = Math.hypot(dart.vx, dart.vz) || 1;
               nerfBurst(dart.x, dart.y, dart.z);
-              nerfBonkPerson(t, dart.vx/hl, dart.vz/hl);
-              t.dead = true;
+              if (t.kind === 'player'){
+                /* PvP: no instant bonk — damage event to their client.
+                   Headshot = dart lands in the top of the capsule.
+                   t.dead stays false so shotgun pellets each count. */
+                pvpShootHit(t.ref, dart.kind === 'bullet' ? 'gun' : 'nerf',
+                            dart.dmg, dart.y > t.y + 0.42, dart.vx/hl, dart.vz/hl);
+              } else {
+                nerfBonkPerson(t, dart.vx/hl, dart.vz/hl);
+                t.dead = true;
+              }
               dart.active = false; dart.mesh.visible = false;
               break;
             }
@@ -8592,6 +8627,7 @@
       btnNerf.addEventListener(ev, function(){ nerfTouchHeld = false; GUNS.touchHeld = false; });
     });
     function fireGun(){
+      if (typeof PVP !== 'undefined' && (PVP.dead || PVP.stunT > 0)) return;
       if (typeof masonDialogueOpen !== 'undefined' && masonDialogueOpen) return;
       if (S.mode !== 'play' || !gunEquipped() || S.inCar || S.swimming || player.climbing || GUNS.cd > 0) return;
       if (typeof JAIL !== 'undefined' && JAIL.active) return;
@@ -9998,6 +10034,7 @@
     }
     function damagePlayer(n){
       if (S.mode !== 'play') return;
+      if (typeof PVP !== 'undefined' && PVP.dead) return; /* already WASTED */
       /* durability training makes you tankier everywhere (up to ~36% less) */
       if (typeof GYM_STATS !== 'undefined') n *= 1 - Math.min(0.36, (GYM_STATS.dur.level-1) * 0.04);
       S.health = clamp(S.health - n, 0, 100);
@@ -11123,6 +11160,12 @@
          survive death/restart — only health, heat and the city reset.
          Wiping progress is the explicit Reset-my-save in pause. */
       S.health = 100; S.wanted = 0; S.busted = 0; if (typeof clearHeat === 'function') clearHeat(); S.robbing = null;
+      if (typeof PVP !== 'undefined'){ /* fresh spawn: not dead, brief protection */
+        PVP.dead = false; PVP.killedBy = ''; PVP.stunT = 0; PVP.protectT = 3;
+        if (PVP.wastedEl) PVP.wastedEl.style.opacity = '0';
+        playerMesh.group.rotation.x = 0; playerMesh.group.visible = true;
+        pvpExpedite();
+      }
       document.getElementById('killVal').textContent = S.kills;
       stores.forEach(function(s){ s.cooldown = 0; });
       S.crimeTimer = 0; S.starTimer = 0;
@@ -11882,6 +11925,9 @@
     }
     function updatePlayerOnFoot(dt){
       var mv = moveInput();
+      /* PvP knockdown/stun (Nerf bonk, run over) or dead: no input
+         until you're back on your feet */
+      if (typeof PVP !== 'undefined' && (PVP.dead || PVP.stunT > 0)) mv = { x:0, y:0 };
       player.inputY = mv.y; /* + = holding backwards (S / stick down) */
       var fpHouseNow = houseInteriorNow();
       var moving = Math.hypot(mv.x, mv.y) > 0.12;
@@ -13867,6 +13913,7 @@
       if (rpgEquipped()) fireRpg(); else if (gunEquipped()) fireGun(); else fireNerf();
     }
     function fireRpg(){
+      if (typeof PVP !== 'undefined' && (PVP.dead || PVP.stunT > 0)) return;
       if (typeof masonDialogueOpen !== 'undefined' && masonDialogueOpen) return;
       if (S.mode !== 'play' || !rpgEquipped() || S.inCar || S.swimming || player.climbing || rpgCd > 0) return;
       rpgCd = 1.12; rpgRecoil = 1;
@@ -13964,6 +14011,20 @@
       });
       var pd = Math.hypot(x-player.pos.x, z-player.pos.z);
       if (pd < 9 && y < player.pos.y + 7) damagePlayer(Math.round((1-pd/9)*34));
+      /* PvP splash: other players in the blast take big damage and
+         get launched away from the explosion */
+      if (typeof MP !== 'undefined' && MP.remotes){
+        for (var rk in MP.remotes){
+          var rp2 = MP.remotes[rk];
+          if (!rp2 || rp2.dead || rp2.prot) continue;
+          var rd = Math.hypot(x - rp2.cx, z - rp2.cz);
+          if (rd < 9 && y < rp2.cy + 7){
+            var rdx = (rp2.cx - x) / (rd || 1), rdz = (rp2.cz - z) / (rd || 1);
+            pvpQueueHit(rp2.name, 'rpg', Math.round(28 + (1 - rd/9) * 72), rdx, rdz, 7);
+            pvpHitMarker(false);
+          }
+        }
+      }
     }
     function updateRockets(dt){
       daveRockets.forEach(function(r){
@@ -14012,6 +14073,21 @@
               r.active = false; r.mesh.visible = false;
               break;
             }
+          }
+          /* direct hit on another player: rocket goes off on them
+             (splash in explodeRocket does the damage) */
+          if (typeof MP !== 'undefined' && MP.remotes){
+            for (var pk2 in MP.remotes){
+              var rp3 = MP.remotes[pk2];
+              if (!rp3 || rp3.dead || rp3.prot) continue;
+              var pdx = r.x - rp3.cx, pdz = r.z - rp3.cz;
+              if (pdx*pdx + pdz*pdz < 1.1 && r.y > rp3.cy + 0.1 && r.y < rp3.cy + 2.1){
+                explodeRocket(r.x, Math.max(r.y, 0.6), r.z);
+                r.active = false; r.mesh.visible = false;
+                break;
+              }
+            }
+            if (!r.active) break;
           }
           var hitBuilding = false;
           for (var ci=0; ci<collapsibles.length; ci++){
@@ -23479,6 +23555,7 @@
       S.swimming = false;
       var c = S.car;
       var mv = moveInput();
+      if (typeof PVP !== 'undefined' && PVP.dead) mv = { x:0, y:0 }; /* killed at the wheel */
       var throttle = -mv.y;               /* stick up / W = -1 → throttle + */
       var steerIn = mv.x;
       var handbrake = altHeld();
@@ -24189,6 +24266,344 @@
       if (typeof checkRouteArrival === 'function'){ checkRouteArrival(); updateRouteHUD(); }
     }
 
+    /* ================= PvP combat =================
+       Other players are fair game: Nerf/guns/RPG hits and car
+       run-overs on a remote avatar queue a hit event that rides our
+       next state update on BOTH transports (WebSocket state and the
+       Google presence poll carry the same fields):
+         hitId (unique per shooter), hitTarget (username), hitDmg,
+         hitKind (nerf/gun/rpg/car), hitDx/hitDz (knockback dir),
+         hitVy (launch up), hitList (JSON of queued hits, when the
+         relay passes it through — the singular fields always carry
+         the first queued hit, so nothing depends on hitList).
+       The VICTIM's client applies each hitId once to its own HP
+       (dedupe per shooter), flashes, gets knocked back/stunned, and
+       at 0 HP dies WASTED-style, broadcasting dead + killedBy +
+       deathId so the killer's client credits +1 KILLS (and submits
+       the leaderboard score) and everyone sees the kill feed.
+       Respawn is in the spawn park at full HP, cash/progress kept,
+       with ~3s blinking spawn protection. State also carries hp,
+       dead and prot so remote avatars show an HP bar, fall over
+       when dead, and blink while protected. Hits repeat in our
+       state for ~2.6s so a slow presence poll can't miss one;
+       dedupe makes the repeats harmless. */
+    /* PVP-PURE-START (unit-tested helpers, no game state) */
+    function pvpCarDamage(speed){
+      var s = Math.abs(+speed || 0);
+      if (s <= 3.5) return 0; /* slow bump: push only, no damage */
+      return Math.max(5, Math.min(75, Math.round((s - 3) * 2.4)));
+    }
+    function pvpShotDamage(kind, dmg, head){
+      if (kind === 'nerf') return head ? 12 : 8; /* bonk: small, never instant */
+      if (kind === 'gun') return Math.round((+dmg || 0) * 1.5 * (head ? 1.8 : 1));
+      return Math.round(+dmg || 0); /* rpg / car: caller computed it */
+    }
+    function pvpHitApplies(me, hit, shooterName, myName){
+      if (!hit || !hit.hitId || !hit.hitTarget) return false;
+      if (String(hit.hitTarget).toLowerCase() !== String(myName || '').toLowerCase()) return false;
+      if (String(shooterName || '').toLowerCase() === String(myName || '').toLowerCase()) return false;
+      if (!me || me.dead || me.prot || me.mode !== 'play') return false;
+      return ['nerf','gun','rpg','car'].indexOf(hit.hitKind) >= 0;
+    }
+    /* PVP-PURE-END */
+    var PVP = {
+      seq:0, session:Math.floor(Math.random() * 1e9).toString(36),
+      queue:[], lastHit:null, seenHits:{}, feedSeen:{},
+      dead:false, deadT:0, deathId:0, killedBy:'',
+      protectT:0, stunT:0, dirty:false, flash:0, dirFlash:0,
+      headToastAt:0, carToastAt:0, blinkWas:false,
+      flashEl:document.getElementById('pvpFlash'),
+      dirEl:document.getElementById('hitDir'),
+      markerEl:document.getElementById('hitMarker'),
+      wastedEl:document.getElementById('pvpWasted'),
+      wastedSub:document.getElementById('pvpWastedSub')
+    };
+    function pvpExpedite(){
+      PVP.dirty = true;
+      if (typeof MP !== 'undefined' && MP){
+        MP.sendAcc = 1; /* socket: send on the next frame, not in 100ms */
+        var soon = performance.now() + 200;
+        if (MP.pollNextAt > soon) MP.pollNextAt = soon; /* relay: poll sooner */
+      }
+    }
+    function pvpQueueHit(targetName, kind, dmg, dx, dz, vy){
+      if (!targetName) return;
+      var dl = Math.hypot(dx || 0, dz || 0) || 1;
+      dx = (dx || 0) / dl; dz = (dz || 0) / dl;
+      /* coalesce rapid hits on the same player (SMG fire between
+         700ms presence polls) into one unsent event — total damage
+         is preserved, the victim applies it once */
+      for (var i = 0; i < PVP.queue.length; i++){
+        var q = PVP.queue[i];
+        if (!q.sent && q.hitKind === kind &&
+            q.hitTarget.toLowerCase() === String(targetName).toLowerCase()){
+          q.hitDmg += dmg; q.hitDx = dx; q.hitDz = dz;
+          q.hitVy = Math.max(q.hitVy, vy || 0);
+          pvpExpedite();
+          return;
+        }
+      }
+      if (PVP.queue.length >= 24) PVP.queue.shift();
+      PVP.queue.push({ hitId:PVP.session + '-' + (++PVP.seq),
+        hitTarget:String(targetName), hitDmg:dmg, hitKind:kind,
+        hitDx:Math.round(dx * 100) / 100, hitDz:Math.round(dz * 100) / 100,
+        hitVy:Math.round((vy || 0) * 10) / 10, sent:false, repeatUntil:0 });
+      pvpExpedite();
+    }
+    function pvpHitMarker(kill){
+      if (!PVP.markerEl) return;
+      PVP.markerEl.className = kill ? 'kill' : '';
+      PVP.markerEl.style.opacity = '1';
+      clearTimeout(PVP.markerTimer);
+      PVP.markerTimer = setTimeout(function(){ PVP.markerEl.style.opacity = '0'; },
+                                    kill ? 650 : 220);
+    }
+    /* a dart/bullet landed on a remote player (called from the dart
+       update): queue the damage event + shooter feedback */
+    function pvpShootHit(remote, kind, dartDmg, head, dx, dz){
+      if (!remote || remote.dead || remote.prot) return;
+      var dmg = pvpShotDamage(kind, dartDmg, head);
+      pvpQueueHit(remote.name, kind, dmg, dx, dz, kind === 'nerf' ? 2.4 : 0);
+      pvpHitMarker(false);
+      if (kind === 'nerf') blip(320, .14, 'sine', .22, 640); /* foam bonk */
+      else blip(1150, .06, 'square', .1, 900); /* hit-confirm tick */
+      if (head && kind === 'gun' && performance.now() - PVP.headToastAt > 2500){
+        PVP.headToastAt = performance.now();
+        toast('HEADSHOT ON ' + remote.name.toUpperCase() + '!', 1500);
+      }
+    }
+    function pvpPlainHit(h){
+      return { hitId:h.hitId, hitTarget:h.hitTarget, hitDmg:h.hitDmg,
+               hitKind:h.hitKind, hitDx:h.hitDx, hitDz:h.hitDz, hitVy:h.hitVy };
+    }
+    /* fields merged into every state send (socket + presence poll).
+       Calling this consumes the first queued hit (it becomes the
+       repeating lastHit); the rest stay queued for the next send,
+       but also ride along in hitList when the transport keeps it. */
+    function pvpFields(){
+      var f = { hp:Math.round(clamp(S.health, 0, 100)),
+                dead:(PVP.dead || S.health <= 0) ? 1 : 0,
+                prot:PVP.protectT > 0 ? 1 : 0,
+                killedBy:PVP.killedBy || '', deathId:PVP.deathId };
+      var now = performance.now();
+      if (PVP.queue.length){
+        f.hitList = JSON.stringify(PVP.queue.slice(0, 12).map(pvpPlainHit));
+        var first = PVP.queue.shift();
+        first.sent = true; first.repeatUntil = now + 2600;
+        PVP.lastHit = first;
+      }
+      var h = PVP.lastHit;
+      if (h && now < h.repeatUntil){
+        var p = pvpPlainHit(h);
+        for (var k in p) f[k] = p[k];
+        if (!f.hitList) f.hitList = JSON.stringify([p]);
+      }
+      return f;
+    }
+    function pvpApplyHit(shooterName, hit){
+      var mine = (typeof LB !== 'undefined' && LB.username) || '';
+      if (!hit || !hit.hitId) return;
+      var key = String(shooterName || '').toLowerCase() + '|' + hit.hitId;
+      if (PVP.seenHits[key]) return; /* each hitId applies once, ever */
+      PVP.seenHits[key] = 1;
+      var seenKeys = Object.keys(PVP.seenHits);
+      if (seenKeys.length > 300)
+        for (var i = 0; i < seenKeys.length - 200; i++) delete PVP.seenHits[seenKeys[i]];
+      if (!pvpHitApplies({ dead:PVP.dead, prot:PVP.protectT > 0, mode:S.mode },
+                         hit, shooterName, mine)) return;
+      var dmg = clamp(Math.round(+hit.hitDmg || 0), 0, 400);
+      var dx = +hit.hitDx || 0, dz = +hit.hitDz || 0;
+      var dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      /* damage flash + direction arrow (attacker is opposite the
+         knockback direction, relative to where the camera faces) */
+      PVP.flash = Math.min(1, 0.45 + dmg / 90);
+      PVP.dirFlash = 1;
+      if (PVP.dirEl){
+        var camFx = -Math.sin(camYaw), camFz = -Math.cos(camYaw);
+        var toAtkX = -dx, toAtkZ = -dz;
+        var ang = Math.atan2(toAtkX * camFz - toAtkZ * camFx,
+                             toAtkX * camFx + toAtkZ * camFz);
+        PVP.dirEl.style.transform = 'rotate(' + (-ang) + 'rad)';
+      }
+      S.shake = Math.min(0.65, S.shake + 0.12 + dmg * 0.004);
+      if (hit.hitKind === 'nerf') blip(300, .16, 'sine', .25, 620);
+      else if (hit.hitKind === 'car') sndCrash(dmg > 25);
+      else if (hit.hitKind === 'rpg') noiseBurst(.3, .4);
+      else blip(210, .1, 'square', .18, 90);
+      /* knockback / launch / stun (on foot; in a car you just shake) */
+      if (!S.inCar){
+        var power = hit.hitKind === 'nerf' ? 4.5
+                  : hit.hitKind === 'rpg' ? 12
+                  : hit.hitKind === 'car' ? (dmg > 0 ? clamp(dmg * 0.35, 5, 17) : 3.5)
+                  : 2;
+        player.airVx = dx * power; player.airVz = dz * power;
+        var vy = clamp(+hit.hitVy || 0, 0, 12);
+        if (vy > 0 || hit.hitKind !== 'gun'){
+          player.vy = Math.max(player.vy, vy || 2);
+          player.grounded = false; player.climbing = null;
+          player.launchGrace = true; /* the launch isn't a fall */
+        }
+        PVP.stunT = Math.max(PVP.stunT,
+          hit.hitKind === 'nerf' ? 0.75
+          : hit.hitKind === 'car' ? (dmg > 0 ? 0.9 : 0.35)
+          : hit.hitKind === 'rpg' ? 0.6 : 0.12);
+      }
+      if (dmg > 0){
+        var n = dmg;
+        if (typeof GYM_STATS !== 'undefined')
+          n *= 1 - Math.min(0.36, (GYM_STATS.dur.level - 1) * 0.04);
+        S.health = clamp(S.health - n, 0, 100);
+        S.lastDamage = S.time;
+        pvpExpedite(); /* hp/dead change goes out right away */
+        if (S.health <= 0) pvpDie(shooterName);
+        else if (hit.hitKind === 'car' && dmg >= 20)
+          toast(String(shooterName).toUpperCase() + ' RAN YOU OVER!', 2000);
+      }
+    }
+    function pvpDie(killerName){
+      if (PVP.dead) return;
+      PVP.dead = true; PVP.deadT = 3.6; PVP.deathId++;
+      PVP.killedBy = String(killerName || '');
+      PVP.stunT = 0; S.health = 0;
+      if (S.inCar && S.car) S.car.speed = 0;
+      if (PVP.wastedEl){
+        PVP.wastedSub.textContent = 'KILLED BY ' + PVP.killedBy.toUpperCase() +
+                                    ' — RESPAWNING IN THE PARK';
+        PVP.wastedEl.style.opacity = '1';
+      }
+      toast('KILLED BY ' + PVP.killedBy.toUpperCase(), 3000);
+      blip(200, .5, 'sawtooth', .2, 60);
+      lbSubmit(false); saveNow(false, false); /* progress survives */
+      pvpExpedite();
+    }
+    function pvpRespawn(){
+      if (S.inCar && S.car && S.car.plane){
+        S.inCar = false; S.car = null;
+        playerMesh.group.visible = true;
+        document.getElementById('speedo').style.display = 'none';
+        document.getElementById('carLabel').style.display = 'none';
+        btnAct.textContent = 'GET IN'; btnAlt.textContent = 'SPRINT'; btnJump.textContent = 'JUMP';
+        promptEl.style.display = 'none';
+      } else if (S.inCar) toggleEnterExit();
+      PVP.dead = false; PVP.killedBy = ''; PVP.stunT = 0;
+      PVP.protectT = 3; /* spawn protection, avatar blinks */
+      S.health = 100; S.busted = 0;
+      player.pos.set(SPAWN_POS.x, 0, SPAWN_POS.z);
+      player.heading = SPAWN_HEADING;
+      player.vy = 0; player.airVx = 0; player.airVz = 0;
+      player.grounded = true; player.climbing = null; player.parachute = false;
+      player.swimBlend = 0; player.wasSwimming = false; S.swimming = false;
+      playerMesh.group.rotation.set(0, SPAWN_HEADING, 0);
+      playerMesh.group.visible = true;
+      parachuteMesh.visible = false;
+      if (PVP.wastedEl) PVP.wastedEl.style.opacity = '0';
+      snapCamBehind();
+      toast('BACK IN THE CITY — SPAWN PROTECTION', 2000);
+      pvpExpedite();
+    }
+    /* incoming state from another player: their hit events (aimed at
+       whoever) + death/kill-feed bookkeeping */
+    function pvpProcessRemote(p){
+      var mine = (typeof LB !== 'undefined' && LB.username) ? LB.username.toLowerCase() : '';
+      if (p.hitList){
+        var list = null;
+        try { list = JSON.parse(p.hitList); } catch(e){ list = null; }
+        if (Array.isArray(list))
+          for (var i = 0; i < list.length; i++) pvpApplyHit(p.username, list[i]);
+        else if (p.hitId) pvpApplyHit(p.username, p);
+      } else if (p.hitId) pvpApplyHit(p.username, p);
+      if (+p.dead && p.killedBy && +p.deathId){
+        var key = String(p.username).toLowerCase() + '|' + p.deathId;
+        if (!PVP.feedSeen[key]){
+          PVP.feedSeen[key] = 1;
+          var feedKeys = Object.keys(PVP.feedSeen);
+          if (feedKeys.length > 200)
+            for (var j = 0; j < feedKeys.length - 120; j++) delete PVP.feedSeen[feedKeys[j]];
+          if (String(p.killedBy).toLowerCase() === mine){
+            addKill(); /* +1 KILLS, counts on the leaderboard */
+            toast('YOU KILLED ' + String(p.username).toUpperCase() + '!', 2800);
+            pvpHitMarker(true);
+            blip(660, .12, 'square', .16); 
+            setTimeout(function(){ blip(990, .16, 'square', .16); }, 90);
+            lbSubmit(false);
+          } else {
+            toast(String(p.killedBy).toUpperCase() + ' KILLED ' +
+                  String(p.username).toUpperCase(), 2200);
+          }
+        }
+      }
+    }
+    /* driving into another player: at speed they take damage and go
+       flying (their client applies it); a slow bump just shoves */
+    function pvpCarCheck(dt){
+      for (var k in MP.remotes){
+        var r = MP.remotes[k];
+        if (r.carHitCd > 0) r.carHitCd -= dt;
+      }
+      if (S.mode !== 'play' || PVP.dead || !S.inCar || !S.car || S.car.plane) return;
+      var speed = Math.abs(S.car.speed || 0);
+      if (speed < 0.8) return;
+      var dmg = pvpCarDamage(speed);
+      var dir = S.car.speed < 0 ? -1 : 1;
+      var dx = Math.sin(S.car.heading) * dir, dz = Math.cos(S.car.heading) * dir;
+      var carY = S.car.y || 0;
+      for (var key in MP.remotes){
+        var rp = MP.remotes[key];
+        if (rp.dead || rp.prot || rp.carHitCd > 0) continue;
+        if (rp.mode !== 'foot' && rp.mode !== 'swim') continue; /* not in a vehicle */
+        if (Math.abs(rp.cy - carY) > 2.6) continue;
+        if (dist2(rp.cx, rp.cz, S.car.x, S.car.z) > (dmg > 0 ? 5.3 : 4.2)) continue;
+        rp.carHitCd = 1.0;
+        pvpQueueHit(rp.name, 'car', dmg, dx, dz,
+                    dmg > 0 ? clamp(speed * 0.32, 4.5, 10) : 1.2);
+        pvpHitMarker(false);
+        S.car.speed *= dmg > 0 ? 0.92 : 0.97;
+        S.shake = Math.min(0.5, S.shake + (dmg > 0 ? 0.18 : 0.05));
+        if (dmg > 0) sndCrash(speed > 18);
+        if (performance.now() - PVP.carToastAt > 1800){
+          PVP.carToastAt = performance.now();
+          toast(dmg > 0 ? 'YOU RAN OVER ' + rp.name.toUpperCase() + '!'
+                        : 'YOU BUMPED ' + rp.name.toUpperCase(), 1800);
+        }
+      }
+    }
+    function pvpTimers(dt){
+      /* damage flash / direction arrow fade (any mode) */
+      if (PVP.flash > 0){
+        PVP.flash = Math.max(0, PVP.flash - dt * 1.7);
+        if (PVP.flashEl) PVP.flashEl.style.opacity = String(PVP.flash);
+      }
+      if (PVP.dirFlash > 0){
+        PVP.dirFlash = Math.max(0, PVP.dirFlash - dt * 1.4);
+        if (PVP.dirEl) PVP.dirEl.style.opacity = String(PVP.dirFlash);
+      }
+      if (S.mode !== 'play') return;
+      PVP.stunT = Math.max(0, PVP.stunT - dt);
+      if (PVP.protectT > 0){
+        PVP.protectT = Math.max(0, PVP.protectT - dt);
+        if (!S.inCar){
+          playerMesh.group.visible = Math.floor(performance.now() / 150) % 2 === 0;
+          PVP.blinkWas = true;
+        }
+        if (PVP.protectT <= 0){
+          if (!S.inCar) playerMesh.group.visible = true;
+          PVP.blinkWas = false;
+          pvpExpedite(); /* prot flag clears in our state */
+        }
+      } else if (PVP.blinkWas && !S.inCar){
+        playerMesh.group.visible = true; PVP.blinkWas = false;
+      }
+      if (PVP.dead){
+        PVP.deadT -= dt;
+        /* fall over where you died */
+        if (!S.inCar){
+          playerMesh.group.rotation.x = Math.max(-1.5, playerMesh.group.rotation.x - dt * 5);
+          playerMesh.group.position.y = player.pos.y + 0.28;
+        }
+        if (PVP.deadT <= 0) pvpRespawn();
+      }
+    }
+
     /* ================= multiplayer presence =================
        Live players on the public server version: same-origin
        WebSocket /api/ws?username=NAME (Cloudflare Durable Object
@@ -24196,8 +24611,8 @@
        a 1s heartbeat); the server broadcasts everyone else back at
        ~10Hz and we render them as named avatars — on foot, swimming,
        or in a simple car / plane / jet-ski shell — interpolated
-       smoothly between updates. Presence only for v1: no collision
-       or combat sync, you just see each other run and drive around.
+       smoothly between updates. PvP combat (above) rides the same
+       state on both transports.
        If the socket can't connect (Muse hosting, offline, server
        down) the game is single-player exactly as before: no errors,
        no blocking, quiet reconnect with backoff. Chromebook-cheap:
@@ -24294,10 +24709,21 @@
       var label = new THREE.Sprite(labelMat);
       label.scale.set(3.1, 0.65, 1); label.position.y = 2.4;
       root.add(label);
+      /* PvP HP bar under the name, only shown while damaged */
+      var hpBg = new THREE.Sprite(new THREE.SpriteMaterial({
+        color:0x0a0e14, transparent:true, opacity:.65, depthWrite:false }));
+      hpBg.scale.set(1.7, 0.22, 1); hpBg.position.y = 1.95; hpBg.visible = false;
+      root.add(hpBg);
+      var hpFgMat = new THREE.SpriteMaterial({
+        color:0x2fe07a, transparent:true, opacity:.95, depthWrite:false });
+      var hpFg = new THREE.Sprite(hpFgMat);
+      hpFg.scale.set(1.6, 0.14, 1); hpFg.position.y = 1.95; hpFg.visible = false;
+      root.add(hpFg);
       root.visible = false;
       scene.add(root);
       return { root:root, person:person, carG:carG, planeG:planeG, skiG:skiG,
-               label:label, labelMat:labelMat, bodyMat:bodyMat, inUse:false };
+               label:label, labelMat:labelMat, bodyMat:bodyMat, inUse:false,
+               hpBg:hpBg, hpFg:hpFg, hpFgMat:hpFgMat };
     }
     function mpAcquireSlot(name){
       var slot = null, i;
@@ -24371,11 +24797,17 @@
           r = MP.remotes[key] = { name:name, slot:slot, mode:'foot', speed:0, walkPhase:0,
             cx:+p.x || 0, cy:+p.y || 0, cz:+p.z || 0, cry:+p.ry || 0,
             tx:+p.x || 0, ty:+p.y || 0, tz:+p.z || 0, try_:+p.ry || 0,
+            hp:100, hpShown:-1, dead:false, prot:false, carHitCd:0,
             lastSeen:now, missingSince:0 };
         }
         r.tx = +p.x || 0; r.ty = +p.y || 0; r.tz = +p.z || 0; r.try_ = +p.ry || 0;
         r.mode = p.mode || 'foot';
         r.speed = Math.abs(+p.speed || 0);
+        /* PvP state: hp / dead / spawn protection + their hit events */
+        r.hp = p.hp == null ? 100 : clamp(+p.hp || 0, 0, 100);
+        r.dead = !!+p.dead;
+        r.prot = !!+p.prot;
+        pvpProcessRemote(p);
         r.lastSeen = now; r.missingSince = 0;
         /* teleport (respawn / far jump): snap instead of gliding across the map */
         var dx = r.tx - r.cx, dz = r.tz - r.cz;
@@ -24425,11 +24857,16 @@
       if (!name) return;
       MP.pollInFlight = true;
       MP.pollNextAt = now + 700;
-      vhApi('presence', { username: name,
+      /* same fields as the socket state, PvP hit/hp/dead included */
+      var params = { username: name,
         x: Math.round(st.x * 100) / 100, y: Math.round(st.y * 100) / 100,
         z: Math.round(st.z * 100) / 100, ry: Math.round(st.ry * 1000) / 1000,
         mode: st.mode,
-        speed: Math.round((S.inCar ? st.speed : MP.mySpeed) * 100) / 100 })
+        speed: Math.round((S.inCar ? st.speed : MP.mySpeed) * 100) / 100 };
+      var pf = pvpFields();
+      for (var pk in pf) params[pk] = pf[pk];
+      PVP.dirty = false;
+      vhApi('presence', params)
         .then(function(data){
           MP.pollInFlight = false;
           if (!data || !Array.isArray(data.players)) throw new Error('offline');
@@ -24491,6 +24928,7 @@
     }
     function updateMultiplayer(dt){
       var now = performance.now();
+      pvpTimers(dt); /* stun / spawn protection / death + respawn */
       /* connect once a username is claimed and we're past the menu;
          on hosts without the relay this just retries quietly. The
          relay copy polls presence instead of opening a socket. */
@@ -24519,13 +24957,17 @@
           MP.sendAcc = 0;
           var moved = Math.abs(st.x - MP.lastX) > 0.05 || Math.abs(st.z - MP.lastZ) > 0.05 ||
                       Math.abs(st.y - MP.lastY) > 0.05 || Math.abs(st.ry - MP.lastRy) > 0.02 ||
-                      st.mode !== MP.lastMode;
+                      st.mode !== MP.lastMode || PVP.dirty || PVP.queue.length > 0;
           if (moved || now - MP.lastSentAt >= 1000){ /* heartbeat */
             try {
-              MP.ws.send(JSON.stringify({ t:'state',
+              var msg = { t:'state',
                 x:Math.round(st.x * 100) / 100, y:Math.round(st.y * 100) / 100,
                 z:Math.round(st.z * 100) / 100, ry:Math.round(st.ry * 1000) / 1000,
-                mode:st.mode, speed:Math.round((S.inCar ? st.speed : MP.mySpeed) * 100) / 100 }));
+                mode:st.mode, speed:Math.round((S.inCar ? st.speed : MP.mySpeed) * 100) / 100 };
+              var pf2 = pvpFields(); /* hp/dead/prot + hit events */
+              for (var pk2 in pf2) msg[pk2] = pf2[pk2];
+              PVP.dirty = false;
+              MP.ws.send(JSON.stringify(msg));
               MP.lastSentAt = now;
               MP.lastX = st.x; MP.lastY = st.y; MP.lastZ = st.z;
               MP.lastRy = st.ry; MP.lastMode = st.mode;
@@ -24587,11 +25029,34 @@
         } else { /* car / plane: rider is inside, shell + label carry it */
           slot.label.position.y = r.mode === 'plane' ? 2.9 : 2.35;
         }
+        /* PvP pose: dead avatars fall over (car shell tilts), the HP
+           bar shows while damaged, spawn protection blinks */
+        if (r.dead){
+          if (r.mode === 'car' || r.mode === 'plane') slot.carG.rotation.z = 0.16;
+          else {
+            person.group.rotation.x = -1.45;
+            person.group.position.y = 0.28;
+          }
+          slot.label.position.y = 1.35;
+        } else slot.carG.rotation.z = 0;
+        var showHp = !r.dead && r.hp < 100;
+        slot.hpBg.visible = showHp; slot.hpFg.visible = showHp;
+        if (showHp){
+          slot.hpBg.position.y = slot.label.position.y - 0.45;
+          slot.hpFg.position.y = slot.label.position.y - 0.45;
+          if (r.hpShown !== r.hp){
+            r.hpShown = r.hp;
+            slot.hpFg.scale.x = 1.6 * clamp(r.hp, 0, 100) / 100;
+            slot.hpFgMat.color.setHSL(clamp(r.hp, 0, 100) / 100 * 0.33, 0.9, 0.5);
+          }
+        }
         slot.root.position.set(r.cx, r.cy + bob, r.cz);
         slot.root.rotation.y = r.cry;
         /* cull far avatars entirely — fog hides them anyway */
-        slot.root.visible = dist2(r.cx, r.cz, player.pos.x, player.pos.z) < 190 * 190;
+        slot.root.visible = dist2(r.cx, r.cz, player.pos.x, player.pos.z) < 190 * 190 &&
+          (!r.prot || Math.floor(now / 160) % 2 === 0);
       }
+      pvpCarCheck(dt); /* run other players over */
       if (MP.connected) mpSetOnline(1 + Math.max(count, MP.roster));
     }
 
