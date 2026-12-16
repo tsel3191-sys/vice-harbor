@@ -10006,6 +10006,78 @@
       if (S.health <= 0) endGame(false);
     }
 
+    /* ================= Google relay transport (VH_API) =================
+       The school-filter copy is served by a Google Apps Script web
+       app, which injects window.VH_API = its own /exec URL before
+       </head>. Apps Script sends no CORS headers, so when VH_API is
+       present every API call below goes JSONP (a script tag with a
+       callback param) to that URL with an action param, and the
+       relay answers with the exact JSON shapes the same-origin API
+       returns. Multiplayer presence polls the relay instead of the
+       WebSocket. When VH_API is absent (workers.dev / pages.dev /
+       Muse copy) none of this runs: fetch + WebSocket, unchanged. */
+    var vhCbSeq = 0;
+    function vhApiBase(){
+      try { return window.VH_API ? String(window.VH_API) : ''; } catch(e){ return ''; }
+    }
+    /* base + action + params, values encodeURIComponent'd once (so a
+       JSON string passed as a value lands as data=<encoded JSON>) */
+    function vhBuildUrl(base, action, params){
+      var url = base + (base.indexOf('?') >= 0 ? '&' : '?') +
+                'action=' + encodeURIComponent(action);
+      if (params) for (var k in params){
+        if (params[k] == null) continue;
+        url += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+      }
+      return url;
+    }
+    function vhJsonp(url, timeoutMs){
+      return new Promise(function(resolve, reject){
+        var cb = '__vhCb' + (++vhCbSeq) + '_' +
+                 Math.floor(Math.random() * 1e9).toString(36);
+        var script = document.createElement('script');
+        var done = false;
+        var timer = setTimeout(function(){ finish(new Error('timeout')); },
+                               timeoutMs || 8000);
+        function finish(err, data){
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { delete window[cb]; } catch(e){ window[cb] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+          if (err) reject(err); else resolve(data);
+        }
+        window[cb] = function(data){ finish(null, data); };
+        script.onerror = function(){ finish(new Error('jsonp load failed')); };
+        script.src = url + (url.indexOf('?') >= 0 ? '&' : '?') +
+                     'callback=' + encodeURIComponent(cb);
+        (document.head || document.documentElement).appendChild(script);
+      });
+    }
+    function vhApi(action, params){
+      var base = vhApiBase();
+      if (!base) return Promise.reject(new Error('no relay'));
+      return vhJsonp(vhBuildUrl(base, action, params));
+    }
+    /* one leaderboard fetch for panel + park boards, either transport;
+       resolves the raw {players:[...]} body, rejects when offline.
+       Internal sort 'cash' is the relay's sort=money. */
+    function lbFetchBoard(sort){
+      if (vhApiBase()){
+        return vhApi('leaderboard', { sort: sort === 'kills' ? 'kills' : 'money' })
+          .then(function(data){
+            if (!data || !Array.isArray(data.players)) throw new Error('offline');
+            return data;
+          });
+      }
+      return fetch('/api/leaderboard' + (sort === 'kills' ? '?sort=kills' : ''),
+                   { headers:{ 'Accept':'application/json' } })
+        .then(function(r){
+          if (!r.ok) throw new Error('offline');
+          return r.json();
+        });
+    }
+
     /* ================= username + global leaderboard =================
        Public server version: same-origin API (Cloudflare). GET
        /api/leaderboard -> {players:[{username,cash,kills,boxing_wins,
@@ -10088,6 +10160,20 @@
     function lbSubmit(useBeacon){
       var score = lbScore();
       if (!lbScoreChanged(score)) return;
+      if (vhApiBase()){
+        /* relay: action=score, same {ok, epoch, reset} answer as
+           POST /api/score; ok:false (stale epoch after a reset) or a
+           failed call re-arms the submit, same as a non-ok fetch */
+        LB.lastSent = score;
+        vhApi('score', { username: score.username, cash: score.cash,
+                         kills: score.kills, boxing_wins: score.boxing_wins,
+                         epoch: score.epoch })
+          .then(function(data){
+            if (data && data.ok === false && LB.lastSent === score) LB.lastSent = null;
+          })
+          .catch(function(){ if (LB.lastSent === score) LB.lastSent = null; });
+        return;
+      }
       var body = JSON.stringify(score);
       if (useBeacon && navigator.sendBeacon){
         try {
@@ -10167,12 +10253,7 @@
       document.getElementById('lbTable').style.display = 'none';
       status.style.display = 'block';
       status.textContent = 'Loading the board…';
-      fetch('/api/leaderboard' + (sort === 'kills' ? '?sort=kills' : ''),
-            { headers:{ 'Accept':'application/json' } })
-        .then(function(r){
-          if (!r.ok) throw new Error('offline');
-          return r.json();
-        })
+      lbFetchBoard(sort)
         .then(function(data){
           LB.loading = false;
           var players = data && Array.isArray(data.players) ? data.players : [];
@@ -10185,7 +10266,8 @@
             document.getElementById('lbTable').style.display = 'none';
             status.style.display = 'block';
             status.textContent = 'Leaderboard offline — couldn’t reach the global board. ' +
-              'Scores count on the public server link; the game plays the same either way.';
+              (vhApiBase() ? 'The game plays the same either way.'
+                           : 'Scores count on the public server link; the game plays the same either way.');
           }
           drawParkBoard(null, true, sort);
         });
@@ -10193,9 +10275,7 @@
     /* silent refresh for both physical park boards (start + once a minute) */
     function parkBoardRefresh(){
       ['cash', 'kills'].forEach(function(sort){
-        fetch('/api/leaderboard' + (sort === 'kills' ? '?sort=kills' : ''),
-              { headers:{ 'Accept':'application/json' } })
-          .then(function(r){ if (!r.ok) throw new Error('offline'); return r.json(); })
+        lbFetchBoard(sort)
           .then(function(data){
             drawParkBoard(data && Array.isArray(data.players) ? data.players : [], false, sort);
           })
@@ -10473,6 +10553,23 @@
       } catch(e){ localOk = false; }
       var body = JSON.stringify({ username: LB.username, save: save, epoch: SAVE.epoch });
       var when = new Date().toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+      if (vhApiBase()){
+        /* relay: action=save&data=<encoded save JSON>, same
+           {ok, epoch, reset} answer as POST /api/save */
+        vhApi('save', { username: LB.username, epoch: SAVE.epoch,
+                        data: JSON.stringify(save) })
+          .then(function(data){
+            saveStatus(data && data.ok === false
+              ? 'Saved \u2713 ' + when + ' \u00b7 this device (cloud offline)'
+              : 'Saved \u2713 ' + when + ' \u00b7 this device + cloud (' + LB.username + ')');
+          })
+          .catch(function(){
+            saveStatus(localOk
+              ? 'Saved \u2713 ' + when + ' \u00b7 this device (cloud offline)'
+              : 'Save blocked by this browser \u2014 progress kept for this session only.');
+          });
+        return;
+      }
       if (useBeacon && navigator.sendBeacon){
         try {
           if (navigator.sendBeacon('/api/save', new Blob([body], { type:'application/json' }))){
@@ -10503,12 +10600,25 @@
     function loadSaveFor(username){
       var local = readLocalSave(username);
       var localEpoch = Math.max(SAVE.epoch, local ? saveNum(local.epoch) : 0);
-      var cloudFetch = fetch('/api/save?username=' + encodeURIComponent(username),
-                             { headers:{ 'Accept':'application/json' } })
-        .then(function(r){ if (!r.ok) throw new Error('offline'); return r.json(); })
-        .catch(function(){ return null; });
+      /* relay: action=getsave, same {save, epoch} answer as
+         GET /api/save. The relay hop is slower than same-origin, so
+         give it up to the JSONP timeout before falling back to the
+         device copy (a short wait could mistake a slow cloud save
+         for no cloud save and overwrite it). */
+      var cloudFetch = vhApiBase()
+        ? vhApi('getsave', { username: username })
+            .then(function(data){
+              if (!data || typeof data !== 'object' || !('save' in data))
+                throw new Error('offline');
+              return data;
+            })
+            .catch(function(){ return null; })
+        : fetch('/api/save?username=' + encodeURIComponent(username),
+                { headers:{ 'Accept':'application/json' } })
+            .then(function(r){ if (!r.ok) throw new Error('offline'); return r.json(); })
+            .catch(function(){ return null; });
       var timeout = new Promise(function(resolve){
-        setTimeout(function(){ resolve(null); }, 2500);
+        setTimeout(function(){ resolve(null); }, vhApiBase() ? 9000 : 2500);
       });
       return Promise.race([cloudFetch, timeout]).then(function(data){
         var serverEpoch = data ? saveNum(data.epoch) : 0;
@@ -24095,6 +24205,10 @@
        per-frame allocations in the hot path. */
     var MP = {
       ws:null, connected:false, retry:0, nextTryAt:0,
+      /* relay polling (VH_API copy): in-flight guard, next poll time,
+         consecutive failures, last success, join-toast bookkeeping */
+      pollInFlight:false, pollNextAt:0, pollFails:0, pollLastOkAt:0,
+      pollPrimed:false, pollKnown:{},
       sendAcc:0, lastSentAt:0, lastX:0, lastY:0, lastZ:0, lastRy:0, lastMode:'',
       prevX:null, prevZ:null, prevAt:0, mySpeed:0,
       remotes:{}, pool:[], roster:0, shownOnline:-1,
@@ -24214,6 +24328,7 @@
     function mpClearRemotes(){
       for (var k in MP.remotes) mpReleaseRemote(k);
       MP.roster = 0;
+      MP.pollKnown = {};
     }
     function mpSetOnline(n){
       if (n === MP.shownOnline) return;
@@ -24223,23 +24338,17 @@
         MP.el.style.display = 'block';
       } else if (MP.el) MP.el.style.display = 'none';
     }
-    function mpOnMessage(ev){
-      var msg;
-      try { msg = JSON.parse(ev.data); } catch(e){ return; }
-      if (!msg || !msg.t) return;
+    /* the one remote-player pipeline: WebSocket 'players' broadcasts
+       and relay presence polls both land here — avatar pooling/cap,
+       interpolation targets, roster count, minimap dots and the
+       online pill all read what this maintains. toastNew is relay-
+       only: the socket gets explicit join messages, a poll infers
+       joins from newly-seen names (the first good poll just primes
+       the roster, so walking into a busy city isn't a toast storm). */
+    function mpApplyPlayers(list, toastNew){
       var mine = (typeof LB !== 'undefined' && LB.username) ? LB.username.toLowerCase() : '';
       var now = performance.now();
-      if (msg.t === 'join'){
-        if (msg.username && String(msg.username).toLowerCase() !== mine)
-          toast(String(msg.username).toUpperCase() + ' JOINED THE CITY', 2000);
-        return;
-      }
-      if (msg.t === 'leave'){
-        if (msg.username) mpReleaseRemote(String(msg.username).toLowerCase());
-        return;
-      }
-      if (msg.t !== 'players' || !msg.players) return;
-      var list = msg.players || [];
+      list = list || [];
       MP.roster = 0;
       var seen = {};
       for (var i = 0; i < list.length; i++){
@@ -24250,6 +24359,11 @@
         if (name.toLowerCase() === mine) continue; /* never render/count ourselves */
         MP.roster++;
         seen[key] = true;
+        if (toastNew){
+          if (MP.pollPrimed && !MP.pollKnown[key])
+            toast(name.toUpperCase() + ' JOINED THE CITY', 2000);
+          MP.pollKnown[key] = now;
+        }
         var r = MP.remotes[key];
         if (!r){
           var slot = mpAcquireSlot(name);
@@ -24275,8 +24389,72 @@
           else if (now - rr.missingSince > 4000) mpReleaseRemote(k);
         }
       }
+      if (toastNew){
+        for (var pk in MP.pollKnown)
+          if (!seen[pk] && now - MP.pollKnown[pk] > 4000) delete MP.pollKnown[pk];
+        MP.pollPrimed = true;
+      }
+    }
+    function mpOnMessage(ev){
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch(e){ return; }
+      if (!msg || !msg.t) return;
+      var mine = (typeof LB !== 'undefined' && LB.username) ? LB.username.toLowerCase() : '';
+      if (msg.t === 'join'){
+        if (msg.username && String(msg.username).toLowerCase() !== mine)
+          toast(String(msg.username).toUpperCase() + ' JOINED THE CITY', 2000);
+        return;
+      }
+      if (msg.t === 'leave'){
+        if (msg.username) mpReleaseRemote(String(msg.username).toLowerCase());
+        return;
+      }
+      if (msg.t !== 'players' || !msg.players) return;
+      mpApplyPlayers(msg.players, false);
+    }
+    /* relay presence: one JSONP poll carries our state (same fields
+       as the socket state message) and returns everyone online,
+       ourselves included — mpApplyPlayers filters us out. A poll
+       starts at most every ~700ms and never overlaps itself, so a
+       slow relay just lowers the update rate. Repeated failure
+       degrades quietly to single-player and keeps retrying with
+       backoff, exactly like a dead socket. */
+    function mpPollPresence(st, now){
+      if (MP.pollInFlight || now < MP.pollNextAt) return;
+      var name = (typeof LB !== 'undefined' && LB.username) || '';
+      if (!name) return;
+      MP.pollInFlight = true;
+      MP.pollNextAt = now + 700;
+      vhApi('presence', { username: name,
+        x: Math.round(st.x * 100) / 100, y: Math.round(st.y * 100) / 100,
+        z: Math.round(st.z * 100) / 100, ry: Math.round(st.ry * 1000) / 1000,
+        mode: st.mode,
+        speed: Math.round((S.inCar ? st.speed : MP.mySpeed) * 100) / 100 })
+        .then(function(data){
+          MP.pollInFlight = false;
+          if (!data || !Array.isArray(data.players)) throw new Error('offline');
+          mpApplyPlayers(data.players, true);
+          MP.pollFails = 0;
+          MP.pollLastOkAt = performance.now();
+          if (!MP.connected){ MP.connected = true; mpSetOnline(1 + MP.roster); }
+        })
+        .catch(function(){
+          MP.pollInFlight = false;
+          MP.pollFails++;
+          MP.pollNextAt = performance.now() +
+            Math.min(15000, 700 * Math.pow(2, Math.min(MP.pollFails, 5)));
+          if (MP.pollFails >= 3) mpPresenceDown();
+        });
+    }
+    function mpPresenceDown(){
+      if (!MP.connected) return;
+      MP.connected = false;
+      MP.pollPrimed = false; /* recovery re-primes: no toast storm */
+      mpClearRemotes();
+      mpSetOnline(0);
     }
     function mpConnect(){
+      if (vhApiBase()) return; /* relay copy polls; no socket to open */
       var name = (typeof LB !== 'undefined' && LB.username) || '';
       if (!name || MP.ws) return;
       var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -24314,8 +24492,10 @@
     function updateMultiplayer(dt){
       var now = performance.now();
       /* connect once a username is claimed and we're past the menu;
-         on hosts without the relay this just retries quietly */
-      if (!MP.ws && S.mode !== 'menu' && typeof LB !== 'undefined' && LB.username &&
+         on hosts without the relay this just retries quietly. The
+         relay copy polls presence instead of opening a socket. */
+      var viaRelay = !!vhApiBase();
+      if (!viaRelay && !MP.ws && S.mode !== 'menu' && typeof LB !== 'undefined' && LB.username &&
           now >= MP.nextTryAt) mpConnect();
       /* our own ground speed, from actual movement (all modes) */
       var st = mpMyState();
@@ -24325,7 +24505,15 @@
         MP.mySpeed = clamp(inst, 0, 70);
       }
       MP.prevX = st.x; MP.prevZ = st.z; MP.prevAt = now;
-      if (MP.connected && MP.ws && MP.ws.readyState === 1){
+      if (viaRelay){
+        if (S.mode !== 'menu' && typeof LB !== 'undefined' && LB.username)
+          mpPollPresence(st, now);
+        /* polls timing out one by one can take a while to reach the
+           failure count — if nothing has answered for 8s we're
+           effectively single-player again until a poll lands */
+        if (MP.connected && MP.pollLastOkAt && now - MP.pollLastOkAt > 8000)
+          mpPresenceDown();
+      } else if (MP.connected && MP.ws && MP.ws.readyState === 1){
         MP.sendAcc += dt;
         if (MP.sendAcc >= 0.1){ /* 10Hz */
           MP.sendAcc = 0;
@@ -24345,8 +24533,11 @@
           }
         }
       }
-      /* interpolate + pose every remote avatar */
-      var k = dt > 0 ? 1 - Math.exp(-dt * 11) : 0;
+      /* interpolate + pose every remote avatar. Relay polls land far
+         less often than socket broadcasts, so glide slower there —
+         same pipeline, smoothing matched to the update cadence
+         instead of sprinting to each target and stopping dead. */
+      var k = dt > 0 ? 1 - Math.exp(-dt * (viaRelay ? 4 : 11)) : 0;
       var count = 0;
       for (var key in MP.remotes){
         var r = MP.remotes[key];
