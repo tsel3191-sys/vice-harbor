@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>JARVIS Camera</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; overflow: hidden; background: #010409; color: #e0f7ff;
+    font-family: "Rajdhani", "Segoe UI", system-ui, sans-serif;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    -webkit-user-select: none; user-select: none;
+  }
+  button { font-family: inherit; cursor: pointer; min-height: 36px; }
+  input, select { font-family: inherit; min-height: 36px; }
+  .mono { font-family: "Share Tech Mono", ui-monospace, monospace; }
+  .lbl { letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
+
+  #stage { position: fixed; inset: 0; overflow: hidden;
+    background:
+      radial-gradient(1100px 620px at 50% 38%, rgba(8,80,120,.55), rgba(1,4,9,0) 62%),
+      radial-gradient(700px 420px at 82% 88%, rgba(14,116,144,.28), rgba(1,4,9,0) 60%),
+      linear-gradient(180deg, #020b16 0%, #010409 70%);
+  }
+  #labGrid { position: absolute; inset: 0; opacity: .5; pointer-events: none;
+    background:
+      linear-gradient(rgba(34,211,238,.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34,211,238,.07) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(ellipse 90% 80% at 50% 45%, #000 30%, transparent 78%);
+            mask-image: radial-gradient(ellipse 90% 80% at 50% 45%, #000 30%, transparent 78%);
+  }
+  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    transform: scaleX(-1); display: none; background: #000; }
+  #stage.cam-live #cam { display: block; }
+  #stage.cam-live #labGrid { display: none; }
+  #gl, #hands { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #gl { touch-action: none; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+  #hands { pointer-events: none; }
+  #vignette { position: absolute; inset: 0; pointer-events: none;
+    box-shadow: inset 0 0 180px rgba(0,0,0,.55); }
+  .corner { position: absolute; width: 34px; height: 34px; pointer-events: none; opacity: .8; }
+  .corner::before, .corner::after { content: ""; position: absolute; background: rgba(103,232,249,.85); }
+  .corner::before { width: 100%; height: 2px; } .corner::after { width: 2px; height: 100%; }
+  .c-tl { top: 52px; left: 10px; } .c-tr { top: 52px; right: 10px; transform: scaleX(-1); }
+  .c-bl { bottom: 76px; left: 10px; transform: scaleY(-1); }
+  .c-br { bottom: 76px; right: 10px; transform: scale(-1); }
+
+  /* top HUD */
+  #topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 40;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    padding: 8px 10px; background: linear-gradient(180deg, rgba(2,10,20,.78), rgba(2,10,20,0)); }
+  .brand { display: flex; align-items: center; gap: 8px; margin-right: 2px; }
+  .arc { width: 26px; height: 26px; border-radius: 50%; flex: none;
+    border: 2px solid rgba(103,232,249,.9);
+    box-shadow: 0 0 12px rgba(34,211,238,.8), inset 0 0 8px rgba(34,211,238,.9);
+    background: radial-gradient(circle, #ecfeff 0 22%, rgba(34,211,238,.75) 42%, rgba(2,20,36,.2) 72%);
+    animation: pulse 2.6s ease-in-out infinite; }
+  .arc.listening { animation-duration: .7s; }
+  @keyframes pulse { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.45); } }
+  @media (prefers-reduced-motion: reduce) { .arc { animation: none; } }
+  .brand b { font-size: 19px; letter-spacing: .22em; color: #ecfeff; text-shadow: 0 0 12px rgba(34,211,238,.8); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; min-height: 28px;
+    border: 1px solid rgba(34,211,238,.35); border-radius: 999px;
+    background: rgba(2,16,30,.62); backdrop-filter: blur(6px); font-size: 12px; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; flex: none; }
+  .chip.ok .dot { background: #34d399; box-shadow: 0 0 7px #34d399; }
+  .chip.warn .dot { background: #fbbf24; box-shadow: 0 0 7px #fbbf24; }
+  .chip.bad .dot { background: #f87171; box-shadow: 0 0 7px #f87171; }
+  .chip .k { color: rgba(165,243,252,.75); letter-spacing: .12em; font-weight: 700; font-size: 10px; }
+  .chip .v { color: #ecfeff; font-weight: 700; }
+  #topbar .spacer { flex: 1; }
+  .hud-btn { border: 1px solid rgba(34,211,238,.45); background: rgba(2,16,30,.68); color: #cffafe;
+    border-radius: 999px; padding: 6px 13px; font-size: 12px; letter-spacing: .12em; font-weight: 700;
+    text-transform: uppercase; backdrop-filter: blur(6px); }
+  .hud-btn:hover { background: rgba(8,145,178,.4); }
+  .hud-btn.active { background: rgba(34,211,238,.9); color: #04222e; border-color: #a5f3fc; }
+  .hud-btn.danger { border-color: rgba(248,113,113,.55); color: #fecaca; }
+
+  /* floating panels */
+  .panel { position: absolute; z-index: 30; display: flex; flex-direction: column;
+    border: 1px solid rgba(34,211,238,.38); border-radius: 16px; overflow: hidden;
+    background: rgba(3,16,32,.78); backdrop-filter: blur(10px);
+    box-shadow: 0 0 30px rgba(34,211,238,.15), 0 14px 40px rgba(0,0,0,.45); }
+  .panel header { display: flex; align-items: center; gap: 8px; min-height: 40px;
+    padding: 4px 8px 4px 13px; border-bottom: 1px solid rgba(34,211,238,.25);
+    cursor: grab; touch-action: none; }
+  .panel header:active { cursor: grabbing; }
+  .panel header .pdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #67e8f9;
+    box-shadow: 0 0 8px #22d3ee; flex: none; }
+  .panel header h2 { flex: 1; margin: 0; font-size: 12px; letter-spacing: .18em; color: #ecfeff; }
+  .panel .icon-btn { width: 36px; height: 36px; min-height: 36px; border: 0; border-radius: 50%;
+    background: transparent; color: #a5f3fc; font-size: 17px; line-height: 1; }
+  .panel .icon-btn:hover { background: rgba(34,211,238,.22); }
+  .panel .body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; font-size: 15px;
+    scrollbar-width: thin; scrollbar-color: rgba(34,211,238,.5) transparent; }
+  .panel .resize { position: absolute; right: 0; bottom: 0; width: 30px; height: 30px;
+    cursor: nwse-resize; touch-action: none; }
+  .panel .resize svg { width: 100%; height: 100%; color: rgba(103,232,249,.65); }
+  .panel.min .body, .panel.min .resize { display: none; }
+  .panel.closed { display: none; }
+
+  .row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0;
+    border-bottom: 1px solid rgba(34,211,238,.12); font-size: 14px; }
+  .row .k { color: rgba(165,243,252,.8); letter-spacing: .1em; font-size: 11px; font-weight: 700;
+    text-transform: uppercase; padding-top: 2px; }
+  .row .v { text-align: right; font-weight: 600; color: #ecfeff; }
+  .sec { margin: 13px 0 6px; font-size: 11px; letter-spacing: .18em; font-weight: 700;
+    text-transform: uppercase; color: #67e8f9; }
+  .note { font-size: 13.5px; line-height: 1.45; color: rgba(207,250,254,.82); }
+  .note b { color: #ecfeff; }
+  select, .text-in { background: rgba(2,20,38,.85); color: #ecfeff;
+    border: 1px solid rgba(34,211,238,.45); border-radius: 10px; padding: 6px 9px; font-size: 14px; }
+  input[type="range"] { width: 100%; accent-color: #22d3ee; min-height: 36px; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+  .pbtn { border: 1px solid rgba(34,211,238,.4); background: rgba(8,47,73,.55); color: #cffafe;
+    border-radius: 10px; padding: 7px 6px; font-size: 13.5px; font-weight: 600; line-height: 1.15; }
+  .pbtn:hover { background: rgba(8,145,178,.45); }
+  .pbtn.active { background: rgba(34,211,238,.9); color: #04222e; }
+  .pbtn.wide { grid-column: 1 / -1; }
+  .pbtn:disabled { opacity: .45; cursor: default; }
+
+  .model-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .model-btn { text-align: left; border: 1px solid rgba(34,211,238,.3); background: rgba(8,47,73,.45);
+    color: #e0f7ff; border-radius: 10px; padding: 7px 9px; font-size: 14px; font-weight: 600; line-height: 1.15; }
+  .model-btn small { display: block; color: rgba(165,243,252,.7); font-size: 11.5px; font-weight: 500; }
+  .model-btn:hover { background: rgba(8,145,178,.45); border-color: rgba(103,232,249,.7); }
+
+  .part-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+  .part-row .pname { flex: 1; text-align: left; background: transparent; border: 0; color: #e0f7ff;
+    font-size: 14.5px; font-weight: 600; padding: 6px 4px; border-radius: 8px; min-height: 36px; }
+  .part-row .pname:hover { background: rgba(34,211,238,.16); }
+  .part-row.sel .pname { background: rgba(34,211,238,.3); color: #fff; }
+  .part-row .mini { min-height: 36px; min-width: 44px; border-radius: 8px; font-size: 11px;
+    letter-spacing: .08em; font-weight: 700; border: 1px solid rgba(34,211,238,.4);
+    background: rgba(8,47,73,.5); color: #a5f3fc; }
+  .part-row .mini.active { background: rgba(34,211,238,.9); color: #04222e; }
+  .inspector { border: 1px solid rgba(103,232,249,.45); border-radius: 12px; padding: 9px 11px;
+    background: rgba(8,47,73,.5); margin-top: 8px; }
+  .inspector h3 { margin: 0 0 4px; font-size: 16px; color: #ecfeff; }
+  .inspector p { margin: 0; font-size: 14px; line-height: 1.45; color: rgba(207,250,254,.9); }
+
+  #transcript { display: flex; flex-direction: column; gap: 7px; }
+  .msg { max-width: 94%; padding: 7px 11px; border-radius: 13px; font-size: 14.5px; line-height: 1.4; }
+  .msg.you { align-self: flex-end; background: rgba(8,145,178,.55); color: #f0fdff;
+    border: 1px solid rgba(103,232,249,.5); border-bottom-right-radius: 4px; }
+  .msg.jarvis { align-self: flex-start; background: rgba(2,24,44,.8); color: #cffafe;
+    border: 1px solid rgba(34,211,238,.35); border-bottom-left-radius: 4px; }
+  .msg .who { display: block; font-size: 10px; letter-spacing: .18em; font-weight: 700;
+    color: rgba(165,243,252,.75); margin-bottom: 2px; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quick button { border-radius: 999px; border: 1px solid rgba(34,211,238,.4);
+    background: rgba(8,47,73,.5); color: #cffafe; padding: 6px 11px; font-size: 13px; font-weight: 600; }
+  .quick button:hover { background: rgba(8,145,178,.45); }
+
+  /* projected labels */
+  #labels { position: absolute; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+  .obj-label { position: absolute; left: 0; top: 0; transform: translate(-50%,-100%);
+    padding: 3px 12px; border: 1px solid rgba(103,232,249,.65); border-radius: 999px;
+    background: rgba(2,20,38,.72); color: #ecfeff; font-size: 13px; font-weight: 700;
+    letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; opacity: 0;
+    box-shadow: 0 0 16px rgba(34,211,238,.35); }
+  .part-label { position: absolute; left: 0; top: 0; transform: translate(-50%,-130%);
+    padding: 4px 10px; min-height: 32px; border: 1px solid rgba(103,232,249,.55); border-radius: 999px;
+    background: rgba(2,20,38,.78); color: #cffafe; font-size: 12.5px; font-weight: 700;
+    white-space: nowrap; opacity: 0; pointer-events: none; }
+  .part-label.sel { background: rgba(34,211,238,.92); color: #04222e; }
+
+  /* stroke / engineering banner */
+  #strokeBanner { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 25;
+    max-width: min(620px, 92vw); text-align: center; padding: 8px 18px; border-radius: 14px;
+    border: 1px solid rgba(251,191,36,.55); background: rgba(30,20,2,.72); backdrop-filter: blur(8px);
+    display: none; }
+  #strokeBanner.on { display: block; }
+  #strokeBanner b { color: #fde68a; letter-spacing: .2em; font-size: 15px; }
+  #strokeBanner span { display: block; font-size: 13.5px; color: rgba(254,243,199,.92); line-height: 1.35; }
+
+  /* bottom command bar */
+  #cmdbar { position: absolute; left: 50%; transform: translateX(-50%); z-index: 40;
+    bottom: calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    width: min(860px, calc(100vw - 16px));
+    display: flex; gap: 7px; align-items: center; padding: 8px;
+    border: 1px solid rgba(34,211,238,.42); border-radius: 999px;
+    background: rgba(2,14,28,.78); backdrop-filter: blur(12px);
+    box-shadow: 0 0 30px rgba(34,211,238,.18), 0 14px 40px rgba(0,0,0,.5); }
+  #cmdInput { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: #f0fdff;
+    font-size: 17px; font-weight: 600; padding: 0 8px; outline: none; -webkit-user-select: text; user-select: text; }
+  #cmdInput::placeholder { color: rgba(165,243,252,.55); }
+  .cmd-btn { flex: none; height: 44px; min-width: 44px; padding: 0 15px; border-radius: 999px;
+    border: 1px solid rgba(34,211,238,.5); background: rgba(8,47,73,.65); color: #cffafe;
+    font-size: 13px; letter-spacing: .1em; font-weight: 700; text-transform: uppercase; }
+  .cmd-btn:hover { background: rgba(8,145,178,.5); }
+  .cmd-btn.active { background: rgba(34,211,238,.92); color: #04222e; }
+  .cmd-btn.listening { background: rgba(239,68,68,.9); color: #fff; border-color: #fca5a5;
+    box-shadow: 0 0 18px rgba(239,68,68,.7); }
+  #voiceState { position: absolute; left: 50%; transform: translateX(-50%); z-index: 39;
+    bottom: calc(74px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    font-size: 13px; letter-spacing: .16em; font-weight: 700; text-transform: uppercase;
+    color: #a5f3fc; text-shadow: 0 1px 8px #000; display: none; white-space: nowrap; }
+  #voiceState.on { display: block; }
+
+  /* start + error overlays */
+  .overlay { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center;
+    justify-content: center; padding: 16px; overflow-y: auto;
+    background: radial-gradient(900px 560px at 50% 42%, rgba(3,24,44,.35), rgba(1,4,9,.82) 78%); }
+  .overlay.hidden { display: none; }
+  .card { width: min(560px, 100%); border: 1px solid rgba(103,232,249,.5); border-radius: 22px;
+    background: rgba(3,16,34,.88); backdrop-filter: blur(14px); padding: 26px 26px 22px;
+    box-shadow: 0 0 50px rgba(34,211,238,.25), 0 24px 60px rgba(0,0,0,.6); text-align: center; }
+  .card .arc { width: 64px; height: 64px; margin: 0 auto 12px; border-width: 3px; }
+  .card h1 { margin: 0; font-size: clamp(30px, 7vw, 44px); letter-spacing: .26em; color: #ecfeff;
+    text-shadow: 0 0 22px rgba(34,211,238,.85); font-weight: 700; }
+  .card .sub { margin: 4px 0 0; font-size: 13px; letter-spacing: .3em; text-transform: uppercase;
+    color: #67e8f9; font-weight: 700; }
+  .card p { font-size: 16.5px; line-height: 1.5; color: rgba(224,247,255,.92); margin: 14px 0 0; }
+  .card .steps { text-align: left; margin: 14px auto 0; max-width: 460px; font-size: 15px;
+    line-height: 1.55; color: rgba(207,250,254,.9); padding-left: 22px; }
+  .card .steps li { margin: 5px 0; }
+  .big-btn { display: block; width: 100%; margin-top: 20px; padding: 16px; border-radius: 999px;
+    border: 1px solid #a5f3fc; background: linear-gradient(180deg, #22d3ee, #0891b2);
+    color: #03222e; font-size: 19px; letter-spacing: .22em; font-weight: 700; text-transform: uppercase;
+    box-shadow: 0 0 32px rgba(34,211,238,.55); }
+  .big-btn:hover { filter: brightness(1.12); }
+  .big-btn:disabled { opacity: .6; }
+  .ghost-btn { display: block; width: 100%; margin-top: 10px; padding: 13px; border-radius: 999px;
+    border: 1px solid rgba(103,232,249,.55); background: transparent; color: #cffafe;
+    font-size: 15px; letter-spacing: .16em; font-weight: 700; text-transform: uppercase; }
+  .ghost-btn:hover { background: rgba(8,145,178,.35); }
+  .diag { text-align: left; margin-top: 16px; border: 1px solid rgba(251,191,36,.45);
+    border-radius: 12px; background: rgba(30,20,2,.55); padding: 11px 13px;
+    font-size: 13px; line-height: 1.55; color: #fef3c7; word-break: break-word; }
+  .diag b { color: #fde68a; }
+  .err-title { color: #fde68a !important; text-shadow: 0 0 18px rgba(251,191,36,.5) !important;
+    font-size: clamp(22px, 5.4vw, 32px) !important; letter-spacing: .14em !important; }
+
+  #toast { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); z-index: 45;
+    max-width: min(560px, 92vw); padding: 9px 16px; border-radius: 12px; text-align: center;
+    border: 1px solid rgba(103,232,249,.55); background: rgba(2,20,38,.88); color: #ecfeff;
+    font-size: 15px; font-weight: 600; display: none; }
+  #toast.on { display: block; }
+
+  @media (max-width: 760px) {
+    .chip.hide-sm { display: none; }
+    .brand b { font-size: 16px; }
+    .hud-btn { padding: 6px 10px; font-size: 11px; }
+    #cmdInput { font-size: 16px; }
+    .cmd-btn { padding: 0 9px; font-size: 11.5px; letter-spacing: .04em; }
+    #pttBtn .btn-word, #wakeBtn .btn-word { display: none; }
+    #cmdbar { gap: 5px; padding: 6px; }
+    .card { padding: 20px 18px 18px; }
+    .c-tl, .c-tr { top: 92px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="labGrid"></div>
+  <video id="cam" autoplay muted playsinline aria-label="Live Chromebook camera feed"></video>
+  <canvas id="gl" aria-label="3D hologram workspace. Drag objects to move them, shift-drag to rotate, scroll or pinch to resize."></canvas>
+  <canvas id="hands" aria-hidden="true"></canvas>
+  <div id="labels" aria-hidden="false"></div>
+  <div id="vignette"></div>
+  <div class="corner c-tl"></div><div class="corner c-tr"></div>
+  <div class="corner c-bl"></div><div class="corner c-br"></div>
+
+  <div id="topbar">
+    <div class="brand"><span class="arc" id="arcIcon"></span><b>J.A.R.V.I.S.</b></div>
+    <span class="chip" id="chipCam"><span class="dot"></span><span class="k">Camera</span><span class="v">off</span></span>
+    <span class="chip hide-sm" id="chipHands"><span class="dot"></span><span class="k">Hands</span><span class="v">—</span></span>
+    <span class="chip hide-sm" id="chipVoice"><span class="dot"></span><span class="k">Voice</span><span class="v">off</span></span>
+    <span class="chip" id="chipFps"><span class="dot"></span><span class="k">FPS</span><span class="v">—</span></span>
+    <span class="chip hide-sm" id="chipMode"><span class="dot"></span><span class="k">Mode</span><span class="v">Standby</span></span>
+    <span class="spacer"></span>
+    <button class="hud-btn" id="dockSystem" type="button">System</button>
+    <button class="hud-btn" id="dockObjects" type="button">Objects</button>
+    <button class="hud-btn" id="dockJarvis" type="button">JARVIS</button>
+    <button class="hud-btn" id="camToggle" type="button">Camera</button>
+  </div>
+
+  <div id="strokeBanner" role="status"><b id="strokeName"></b><span id="strokeDesc"></span></div>
+  <div id="toast" role="status"></div>
+  <div id="voiceState" role="status"></div>
+
+  <section class="panel" id="panel-system" aria-label="System panel"></section>
+  <section class="panel" id="panel-objects" aria-label="Objects panel"></section>
+  <section class="panel" id="panel-jarvis" aria-label="JARVIS panel"></section>
+
+  <div id="cmdbar">
+    <button class="cmd-btn" id="pttBtn" type="button" title="Push to talk">🎙<span class="btn-word"> Talk</span></button>
+    <button class="cmd-btn" id="wakeBtn" type="button" title="Listen for Hey JARVIS">Hey<span class="btn-word"> JARVIS</span></button>
+    <input id="cmdInput" type="text" autocomplete="off" enterkeyhint="send"
+      placeholder="Say or type: “give me a Lamborghini”…" aria-label="Command for JARVIS" />
+    <button class="cmd-btn" id="sendBtn" type="button">Send</button>
+    <button class="cmd-btn" id="muteBtn" type="button" title="Mute JARVIS voice">🔊</button>
+  </div>
+
+  <div class="overlay" id="startOverlay">
+    <div class="card">
+      <div class="arc"></div>
+      <h1>J.A.R.V.I.S.</h1>
+      <p class="sub">Camera Command Center</p>
+      <p>Your Chromebook camera becomes the world. Holograms float over your real room —
+        grab them with a closed fist, spread two hands to resize, twist your wrist to rotate,
+        and say <b>“Hey JARVIS, give me an apple.”</b></p>
+      <ol class="steps">
+        <li>Tap <b>Start JARVIS</b> below.</li>
+        <li id="allowStep">Chrome will ask about the camera — tap <b>Allow</b>. This page is in its
+          own Chrome tab, so the permission prompt is yours to approve.</li>
+        <li>Hold a hand up to the camera, or use mouse / touch / typing.</li>
+      </ol>
+      <p class="note" id="embedNote" style="display:none">Heads up: right now this page is
+        embedded inside another app, where Chrome may block the camera with no way to allow it.
+        For the real camera experience, open this page's link directly in a Chrome tab
+        (copy-paste the link, like Vice Harbor).</p>
+      <button class="big-btn" id="startBtn" type="button">▶ Start JARVIS</button>
+      <button class="ghost-btn" id="previewBtn" type="button">Preview without camera</button>
+      <p class="note" style="margin-top:14px">Camera video and hand tracking stay on your Chromebook — never uploaded.
+        Voice is different: Chrome speech recognition may send your voice audio to Google to transcribe it, only while listening is on.</p>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="errorOverlay">
+    <div class="card">
+      <h1 class="err-title" id="errTitle">Camera blocked</h1>
+      <p id="errBody"></p>
+      <ol class="steps" id="errSteps"></ol>
+      <div class="diag mono" id="errDiag"></div>
+      <button class="big-btn" id="retryBtn" type="button">Try again</button>
+      <button class="ghost-btn" id="errPreviewBtn" type="button">Preview without camera</button>
+    </div>
+  </div>
+</div>
+<script>
+(()=>{var he=Object.defineProperty;var ue=(e)=>e;function pe(e,t){this[e]=ue.bind(null,t)}var G=(e,t)=>{for(var r in t)he(e,r,{get:t[r],enumerable:!0,configurable:!0,set:pe.bind(t,r)})};var X={};G(X,{FOV_RAD:()=>U,GeoBuilder:()=>E,HologramRenderer:()=>se,compose:()=>P,hexColor:()=>K,matIdentity:()=>T,matMultiply:()=>S,matPerspective:()=>ne,transformPoint:()=>ae});var J={};G(J,{ENGINE_SPEED:()=>C,MODELS:()=>D,MODEL_MAP:()=>ze,STROKES:()=>Y,engineStroke:()=>Ve,matchModel:()=>H,partGeometry:()=>Re});var Z={};G(Z,{parseCommand:()=>Ge,stripWakePhrase:()=>ie});var Q={};G(Q,{Smoother:()=>le,angleDelta:()=>Be,classifyHand:()=>Ee});var U=55*Math.PI/180;function T(){let e=new Float32Array(16);return e[0]=e[5]=e[10]=e[15]=1,e}function S(e,t){let r=new Float32Array(16);for(let a=0;a<4;a++)for(let s=0;s<4;s++){let o=0;for(let i=0;i<4;i++)o+=(e[i*4+s]??0)*(t[a*4+i]??0);r[a*4+s]=o}return r}function re(e,t,r){let a=T();return a[12]=e,a[13]=t,a[14]=r,a}function fe(e,t,r){let a=T();return a[0]=e,a[5]=t,a[10]=r,a}function me(e){let t=T(),r=Math.cos(e),a=Math.sin(e);return t[5]=r,t[6]=a,t[9]=-a,t[10]=r,t}function be(e){let t=T(),r=Math.cos(e),a=Math.sin(e);return t[0]=r,t[2]=-a,t[8]=a,t[10]=r,t}function ge(e){let t=T(),r=Math.cos(e),a=Math.sin(e);return t[0]=r,t[1]=a,t[4]=-a,t[5]=r,t}function P(e,t,r){let a=re(e[0],e[1],e[2]);return a=S(a,be(t[1])),a=S(a,me(t[0])),a=S(a,ge(t[2])),a=S(a,fe(r[0],r[1],r[2])),a}function ne(e,t,r,a){let s=1/Math.tan(e/2),o=new Float32Array(16);return o[0]=s/t,o[5]=s,o[10]=(a+r)/(r-a),o[11]=-1,o[14]=2*a*r/(r-a),o}function ae(e,t){let r=t[0],a=t[1],s=t[2],o=(e[3]??0)*r+(e[7]??0)*a+(e[11]??0)*s+(e[15]??1);return[((e[0]??0)*r+(e[4]??0)*a+(e[8]??0)*s+(e[12]??0))/o,((e[1]??0)*r+(e[5]??0)*a+(e[9]??0)*s+(e[13]??0))/o,((e[2]??0)*r+(e[6]??0)*a+(e[10]??0)*s+(e[14]??0))/o]}function ye(e,t){let r=t[0],a=t[1],s=t[2],o=(e[0]??0)*r+(e[4]??0)*a+(e[8]??0)*s,i=(e[1]??0)*r+(e[5]??0)*a+(e[9]??0)*s,h=(e[2]??0)*r+(e[6]??0)*a+(e[10]??0)*s,d=Math.hypot(o,i,h)||1;return[o/d,i/d,h/d]}function xe(e,t,r){let a=e/2,s=t/2,o=r/2,i=[[[0,0,1],[-a,-s,o],[a,-s,o],[a,s,o],[-a,s,o]],[[0,0,-1],[a,-s,-o],[-a,-s,-o],[-a,s,-o],[a,s,-o]],[[1,0,0],[a,-s,o],[a,-s,-o],[a,s,-o],[a,s,o]],[[-1,0,0],[-a,-s,-o],[-a,-s,o],[-a,s,o],[-a,s,-o]],[[0,1,0],[-a,s,o],[a,s,o],[a,s,-o],[-a,s,-o]],[[0,-1,0],[-a,-s,-o],[a,-s,-o],[a,-s,o],[-a,-s,o]]],h=[],d=[],l=[];return i.forEach(([c,u,p,f,y],w)=>{for(let m of[u,p,f,y])h.push(m[0],m[1],m[2]),d.push(c[0],c[1],c[2]);let g=w*4;l.push(g,g+1,g+2,g,g+2,g+3)}),{positions:h,normals:d,indices:l}}function we(e,t=20,r=14,a=1){let s=[],o=[],i=[];for(let h=0;h<=r;h++){let l=h/r*Math.PI;for(let c=0;c<=t;c++){let p=c/t*Math.PI*2,f=-Math.cos(p)*Math.sin(l),y=Math.cos(l),w=Math.sin(p)*Math.sin(l);s.push(e*f,e*y*a,e*w);let g=Math.hypot(f,y/a,w)||1;o.push(f/g,y/a/g,w/g)}}for(let h=0;h<r;h++)for(let d=0;d<t;d++){let l=h*(t+1)+d,c=l+t+1;i.push(l,c,l+1,c,c+1,l+1)}return{positions:s,normals:o,indices:i}}function q(e,t,r,a=16,s=!0){let o=[],i=[],h=[],d=(t-e)/r;for(let l=0;l<=a;l++){let c=l/a*Math.PI*2,u=Math.cos(c),p=Math.sin(c),f=Math.hypot(1,d)||1;o.push(t*u,-r/2,t*p),i.push(u/f,d/f,p/f),o.push(e*u,r/2,e*p),i.push(u/f,d/f,p/f)}for(let l=0;l<a;l++){let c=l*2;h.push(c,c+2,c+1,c+1,c+2,c+3)}if(s){let l=(c,u,p)=>{let f=o.length/3;o.push(0,u,0),i.push(0,p,0);for(let y=0;y<=a;y++){let w=y/a*Math.PI*2;o.push(c*Math.cos(w),u,c*Math.sin(w)),i.push(0,p,0)}for(let y=0;y<a;y++)if(p>0)h.push(f,f+2+y,f+1+y);else h.push(f,f+1+y,f+2+y)};if(e>0.001)l(e,r/2,1);if(t>0.001)l(t,-r/2,-1)}return{positions:o,normals:i,indices:h}}function Me(e,t,r=24,a=10,s=Math.PI*2){let o=[],i=[],h=[];for(let d=0;d<=r;d++){let l=d/r*s;for(let c=0;c<=a;c++){let u=c/a*Math.PI*2,p=(e+t*Math.cos(u))*Math.cos(l),f=(e+t*Math.cos(u))*Math.sin(l),y=t*Math.sin(u);o.push(p,f,y);let w=Math.cos(u)*Math.cos(l),g=Math.cos(u)*Math.sin(l),m=Math.sin(u);i.push(w,g,m)}}for(let d=0;d<r;d++)for(let l=0;l<a;l++){let c=d*(a+1)+l,u=c+a+1;h.push(c,u,c+1,u,u+1,c+1)}return{positions:o,normals:i,indices:h}}function ve(e,t,r=8){let a=[],s=[],o=[],i=[];for(let h=0;h<e.length;h++){let d=e[h]??[0,0,0],l=e[Math.max(0,h-1)]??d,c=e[Math.min(e.length-1,h+1)]??d,u=c[0]-l[0],p=c[1]-l[1],f=c[2]-l[2],y=Math.hypot(u,p,f)||1;u/=y,p/=y,f/=y;let w=Math.abs(p)>0.9?1:0,g=Math.abs(p)>0.9?0:1,m=g*f-0*p,x=0*u-w*f,M=w*p-g*u,k=Math.hypot(m,x,M)||1;m/=k,x/=k,M/=k;let z=p*M-f*x,ce=f*m-u*M,de=u*x-p*m,ee=[];for(let W=0;W<=r;W++){let V=W/r*Math.PI*2,j=m*Math.cos(V)+z*Math.sin(V),_=x*Math.cos(V)+ce*Math.sin(V),N=M*Math.cos(V)+de*Math.sin(V);ee.push([d[0]+j*t,d[1]+_*t,d[2]+N*t]),a.push(d[0]+j*t,d[1]+_*t,d[2]+N*t),s.push(j,_,N)}i.push(ee)}for(let h=0;h<i.length-1;h++)for(let d=0;d<r;d++){let l=h*(r+1)+d,c=l+r+1;o.push(l,c,l+1,c,c+1,l+1)}return{positions:a,normals:s,indices:o}}function ke(e,t=20){let r=[],a=[],s=[];for(let o=0;o<e.length;o++){let[i,h]=e[o]??[0,0],d=e[Math.max(0,o-1)]??[i,h],l=e[Math.min(e.length-1,o+1)]??[i,h],c=l[0]-d[0],p=l[1]-d[1],f=-c,y=Math.hypot(p,f)||1;if(p/=y,f/=y,p<0&&i>0.01)p=-p,f=-f;for(let w=0;w<=t;w++){let g=w/t*Math.PI*2;r.push(i*Math.cos(g),h,i*Math.sin(g)),a.push(p*Math.cos(g),f,p*Math.sin(g))}}for(let o=0;o<e.length-1;o++)for(let i=0;i<t;i++){let h=o*(t+1)+i,d=h+t+1;s.push(h,h+1,d,d,h+1,d+1)}return{positions:r,normals:a,indices:s}}function Pe(e){let t=e.length,r=[];if(t<3)return r;let a=0;for(let l=0;l<t;l++){let c=e[l]??[0,0],u=e[(l+1)%t]??[0,0];a+=c[0]*u[1]-u[0]*c[1]}let s=a>0,o=e.map((l,c)=>c),i=(l,c,u)=>(c[0]-l[0])*(u[1]-l[1])-(c[1]-l[1])*(u[0]-l[0]),h=(l,c,u,p)=>{let f=i(c,u,l),y=i(u,p,l),w=i(p,c,l),g=f<-0.000000001||y<-0.000000001||w<-0.000000001,m=f>0.000000001||y>0.000000001||w>0.000000001;return!(g&&m)},d=0;while(o.length>3&&d++<t*t*2){let l=!1;for(let c=0;c<o.length;c++){let u=o[(c+o.length-1)%o.length]??0,p=o[c]??0,f=o[(c+1)%o.length]??0,y=e[u]??[0,0],w=e[p]??[0,0],g=e[f]??[0,0],m=i(y,w,g);if(s?m<=0.000000001:m>=-0.000000001)continue;let x=!0;for(let M of o){if(M===u||M===p||M===f)continue;let k=e[M]??[0,0];if(h(k,y,w,g)){x=!1;break}}if(!x)continue;r.push([u,p,f]),o.splice(c,1),l=!0;break}if(!l)break}if(o.length===3)r.push([o[0]??0,o[1]??0,o[2]??0]);return r}function te(e,t){let r=[],a=[],s=[],o=t/2,i=e.length,h=Pe(e);for(let[d,l]of[[o,1],[-o,-1]]){let c=r.length/3;for(let u of e)r.push(u[0],u[1],d),a.push(0,0,l);for(let[u,p,f]of h)if(l>0)s.push(c+u,c+p,c+f);else s.push(c+u,c+f,c+p)}for(let d=0;d<i;d++){let l=e[d]??[0,0],c=e[(d+1)%i]??[0,0],u=c[0]-l[0],p=c[1]-l[1],f=Math.hypot(u,p)||1,y=p/f,w=-u/f,g=r.length/3;r.push(l[0],l[1],-o,c[0],c[1],-o,c[0],c[1],o,l[0],l[1],o);for(let m=0;m<4;m++)a.push(y,w,0);s.push(g,g+1,g+2,g,g+2,g+3)}return{positions:r,normals:a,indices:s}}function Ae(e,t,r){let a=[],s=Math.PI*2/t;for(let o=0;o<t;o++){let i=o*s,h=e+r;a.push([Math.cos(i)*e,Math.sin(i)*e]),a.push([Math.cos(i+s*0.25)*h,Math.sin(i+s*0.25)*h]),a.push([Math.cos(i+s*0.5)*h,Math.sin(i+s*0.5)*h]),a.push([Math.cos(i+s*0.75)*e,Math.sin(i+s*0.75)*e])}return a}function K(e){let t=parseInt(e.replace("#",""),16);return[(t>>16&255)/255,(t>>8&255)/255,(t&255)/255]}class E{pos=[];nor=[];col=[];bary=[];add(e,t,r){let{positions:a,normals:s,indices:o}=e;for(let i=0;i<o.length;i+=3)for(let h=0;h<3;h++){let d=o[i+h]??0,l=[a[d*3]??0,a[d*3+1]??0,a[d*3+2]??0],c=[s[d*3]??0,s[d*3+1]??1,s[d*3+2]??0],u=ae(t,l),p=ye(t,c);this.pos.push(u[0],u[1],u[2]),this.nor.push(p[0],p[1],p[2]),this.col.push(r[0],r[1],r[2]),this.bary.push(h===0?1:0,h===1?1:0,h===2?1:0)}return this}box(e,t,r,a,s,o=[0,0,0]){return this.add(xe(e,t,r),P(a,o,[1,1,1]),s)}sphere(e,t,r,a=[1,1,1],s=[0,0,0]){return this.add(we(e),P(t,s,a),r)}cylinder(e,t,r,a,s,o=[0,0,0],i=16){return this.add(q(e,t,r,i),P(a,o,[1,1,1]),s)}cone(e,t,r,a,s=[0,0,0]){return this.add(q(0.001,e,t,16),P(r,s,[1,1,1]),a)}torus(e,t,r,a,s=[0,0,0],o=Math.PI*2){return this.add(Me(e,t,28,10,o),P(r,s,[1,1,1]),a)}tube(e,t,r){return this.add(ve(e,t),T(),r)}lathe(e,t,r,a=[0,0,0],s=[1,1,1]){return this.add(ke(e),P(t,a,s),r)}extrude(e,t,r,a,s=[0,0,0]){return this.add(te(e,t),P(r,s,[1,1,1]),a)}gear(e,t,r,a,s,o=[0,0,0]){return this.add(te(Ae(e,t,e*0.18),r),P(a,o,[1,1,1]),s)}strut(e,t,r,a){let s=[(e[0]+t[0])/2,(e[1]+t[1])/2,(e[2]+t[2])/2],o=t[0]-e[0],i=t[1]-e[1],h=t[2]-e[2],d=Math.hypot(o,i,h)||0.001,l=Math.atan2(h,i),c=Math.atan2(-o,Math.hypot(i,h));return this.add(q(r,r,d,10),P(s,[l,0,c],[1,1,1]),a)}build(){return{positions:new Float32Array(this.pos),normals:new Float32Array(this.nor),colors:new Float32Array(this.col),bary:new Float32Array(this.bary),count:this.pos.length/3}}}var Ie=`#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec3 aColor;
+layout(location=3) in vec3 aBary;
+uniform mat4 uMVP;
+uniform mat4 uModel;
+out vec3 vNormal;
+out vec3 vColor;
+out vec3 vBary;
+out vec3 vWorld;
+void main(){
+  vec4 world = uModel * vec4(aPos, 1.0);
+  vWorld = world.xyz;
+  vNormal = normalize(mat3(uModel) * aNormal);
+  vColor = aColor;
+  vBary = aBary;
+  gl_Position = uMVP * vec4(aPos, 1.0);
+}`,Ce=`#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec3 vColor;
+in vec3 vBary;
+in vec3 vWorld;
+uniform vec3 uTint;
+uniform float uOpacity;
+uniform float uWire;
+uniform float uGlow;
+uniform float uTime;
+uniform float uClipOn;
+uniform float uClipX;
+out vec4 fragColor;
+void main(){
+  if (uClipOn > 0.5 && vWorld.x > uClipX) discard;
+  vec3 N = normalize(vNormal);
+  vec3 V = normalize(-vWorld);
+  float diff = max(dot(N, normalize(vec3(0.45, 0.8, 0.65))), 0.0);
+  float fill = max(dot(N, normalize(vec3(-0.6, 0.2, 0.5))), 0.0) * 0.35;
+  float fres = pow(1.0 - abs(dot(N, V)), 2.2);
+  vec3 base = vColor * uTint;
+  vec3 col = base * (0.32 + 0.85 * diff + fill);
+  col += vec3(0.13, 0.83, 0.93) * fres * (0.55 + uGlow * 1.3);
+  col += base * uGlow * 0.35;
+  float scan = 0.96 + 0.04 * sin(vWorld.y * 46.0 - uTime * 2.4);
+  col *= scan;
+  float alpha = uOpacity;
+  if (uWire > 0.5) {
+    vec3 d = fwidth(vBary);
+    vec3 a3 = smoothstep(vec3(0.0), d * 1.4, vBary);
+    float edge = 1.0 - min(min(a3.x, a3.y), a3.z);
+    if (edge < 0.08) discard;
+    col = mix(col, vec3(0.35, 0.95, 1.0), 0.75);
+    alpha = uOpacity * edge;
+  }
+  fragColor = vec4(col, alpha);
+}`,Se=`#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uVP;
+uniform float uSize;
+void main(){
+  vec4 clip = uVP * vec4(aPos, 1.0);
+  gl_Position = clip;
+  gl_PointSize = uSize * 46.0 / max(1.0, -aPos.z);
+}`,Te=`#version 300 es
+precision highp float;
+uniform vec3 uColor;
+uniform float uOpacity;
+out vec4 fragColor;
+void main(){
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c);
+  if (d > 0.5) discard;
+  float a = smoothstep(0.5, 0.05, d) * uOpacity;
+  fragColor = vec4(uColor, a);
+}`;class se{canvas;gl;program=null;pProgram=null;buffers=new WeakMap;particleBuffer=null;width=1;height=1;parallax=[0,0,0];supported;constructor(e){this.canvas=e;if(this.gl=e.getContext("webgl2",{alpha:!0,antialias:!0,depth:!0,powerPreference:"high-performance"}),this.supported=!!this.gl,this.gl)this.program=this.buildProgram(Ie,Ce),this.pProgram=this.buildProgram(Se,Te),this.particleBuffer=this.gl.createBuffer()}buildProgram(e,t){let r=this.gl;if(!r)return null;let a=(h,d)=>{let l=r.createShader(h);if(!l)return null;if(r.shaderSource(l,d),r.compileShader(l),!r.getShaderParameter(l,r.COMPILE_STATUS))return console.error("shader",r.getShaderInfoLog(l)),null;return l},s=a(r.VERTEX_SHADER,e),o=a(r.FRAGMENT_SHADER,t);if(!s||!o)return null;let i=r.createProgram();if(!i)return null;return r.attachShader(i,s),r.attachShader(i,o),r.linkProgram(i),r.getProgramParameter(i,r.LINK_STATUS)?i:null}resize(e,t,r){this.width=Math.max(1,e),this.height=Math.max(1,t);let a=Math.round(e*r),s=Math.round(t*r);if(this.canvas.width!==a||this.canvas.height!==s)this.canvas.width=a,this.canvas.height=s}viewProjection(){let e=this.width/this.height,t=ne(U,e,0.1,60),r=re(-this.parallax[0],-this.parallax[1],0);return S(t,r)}project(e){let t=this.viewProjection(),r=e[0],a=e[1],s=e[2],o=(t[3]??0)*r+(t[7]??0)*a+(t[11]??0)*s+(t[15]??1);if(o<=0.05)return null;let i=((t[0]??0)*r+(t[4]??0)*a+(t[8]??0)*s+(t[12]??0))/o,h=((t[1]??0)*r+(t[5]??0)*a+(t[9]??0)*s+(t[13]??0))/o;return{x:(i+1)/2*this.width,y:(1-h)/2*this.height,depth:-s}}unproject(e,t,r){let a=this.width/this.height,s=Math.tan(U/2),o=e/this.width*2-1,i=1-t/this.height*2,h=-r;return[o*s*a*h+this.parallax[0],i*s*h+this.parallax[1],r]}buffersFor(e){let t=this.gl;if(!t)return null;let r=this.buffers.get(e);if(r)return r;let a=t.createVertexArray();if(!a)return null;t.bindVertexArray(a);let s=(i,h)=>{let d=t.createBuffer();t.bindBuffer(t.ARRAY_BUFFER,d),t.bufferData(t.ARRAY_BUFFER,h,t.STATIC_DRAW),t.enableVertexAttribArray(i),t.vertexAttribPointer(i,3,t.FLOAT,!1,0,0)};s(0,e.positions),s(1,e.normals),s(2,e.colors),s(3,e.bary),t.bindVertexArray(null);let o={vao:a,count:e.count};return this.buffers.set(e,o),o}draw(e,t,r,a){let s=this.gl;if(!s||!this.program)return;s.viewport(0,0,this.canvas.width,this.canvas.height),s.clearColor(0,0,0,0),s.clear(s.COLOR_BUFFER_BIT|s.DEPTH_BUFFER_BIT),s.enable(s.DEPTH_TEST),s.enable(s.BLEND),s.blendFunc(s.SRC_ALPHA,s.ONE_MINUS_SRC_ALPHA);let o=this.viewProjection();s.useProgram(this.program);let i=(m)=>s.getUniformLocation(this.program,m),h=i("uMVP"),d=i("uModel"),l=i("uTint"),c=i("uOpacity"),u=i("uWire"),p=i("uGlow"),f=i("uTime"),y=i("uClipOn"),w=i("uClipX");s.uniform1f(f,r),s.uniform1f(w,a??0);let g=[...e].sort((m,x)=>{let M=m.opacity>=0.99&&!m.additive?0:1,k=x.opacity>=0.99&&!x.additive?0:1;if(M!==k)return M-k;return(m.matrix[14]??0)-(x.matrix[14]??0)});for(let m of g){let x=this.buffersFor(m.geometry);if(!x||x.count===0)continue;let M=S(o,m.matrix);s.uniformMatrix4fv(h,!1,M),s.uniformMatrix4fv(d,!1,m.matrix);let k=m.tint??[1,1,1];if(s.uniform3f(l,k[0],k[1],k[2]),s.uniform1f(y,a!==null&&m.clip?1:0),s.uniform1f(c,m.opacity),s.uniform1f(u,m.wireframe?1:0),s.uniform1f(p,m.glow),m.additive)s.blendFunc(s.SRC_ALPHA,s.ONE);else s.blendFunc(s.SRC_ALPHA,s.ONE_MINUS_SRC_ALPHA);s.depthMask(m.opacity>=0.99&&!m.wireframe),s.bindVertexArray(x.vao),s.drawArrays(s.TRIANGLES,0,x.count)}if(s.bindVertexArray(null),s.depthMask(!0),t.length&&this.pProgram&&this.particleBuffer){s.useProgram(this.pProgram),s.blendFunc(s.SRC_ALPHA,s.ONE),s.depthMask(!1);let m=(x)=>s.getUniformLocation(this.pProgram,x);s.uniformMatrix4fv(m("uVP"),!1,o);for(let x of t){if(x.positions.length===0)continue;s.bindBuffer(s.ARRAY_BUFFER,this.particleBuffer),s.bufferData(s.ARRAY_BUFFER,x.positions,s.DYNAMIC_DRAW),s.enableVertexAttribArray(0),s.vertexAttribPointer(0,3,s.FLOAT,!1,0,0),s.uniform3f(m("uColor"),x.color[0],x.color[1],x.color[2]),s.uniform1f(m("uOpacity"),x.opacity),s.uniform1f(m("uSize"),x.size),s.drawArrays(s.POINTS,0,x.positions.length/3),s.disableVertexAttribArray(0)}s.depthMask(!0)}}}var n=K,A=n("#22d3ee"),b=n("#94a3b8"),v=n("#1e293b"),R=n("#0ea5e9");function I(e,t,r,a="#111827",s="#cbd5e1"){e.torus(r,r*0.32,t,n(a),[0,Math.PI/2,0]),e.cylinder(r*0.55,r*0.55,r*0.4,t,n(s),[0,0,Math.PI/2],12);for(let o=0;o<5;o++){let i=o/5*Math.PI*2;e.strut(t,[t[0],t[1]+Math.cos(i)*r*0.8,t[2]+Math.sin(i)*r*0.8],r*0.07,n(s))}}var C=1.7,Y=[{name:"INTAKE",desc:"Piston moves down, intake valve opens, fuel-air mixture is drawn in."},{name:"COMPRESSION",desc:"Both valves close, piston rises and squeezes the mixture."},{name:"POWER",desc:"Spark ignites the mixture; expanding gas drives the piston down. This stroke makes the power."},{name:"EXHAUST",desc:"Exhaust valve opens, piston rises and pushes burnt gas out."}];function Ve(e){let t=e*C/(Math.PI*2)%2,r=Math.min(3,Math.floor(t*2)),a=Y[r]??Y[0];return{index:r,name:a.name,desc:a.desc}}var B=(e)=>{let t=-0.66+e*0.44,r=[0,Math.PI,Math.PI,0][e]??0;return{id:`piston-${e+1}`,name:`Piston ${e+1}`,desc:"Slides inside its cylinder. Combustion pressure pushes it down on the power stroke; it compresses the fuel-air mix on the way up.",explode:[0,1.15,0],build:(a)=>{a.cylinder(0.16,0.16,0.2,[t,0.28,0],n("#e2e8f0"),[0,0,0],18),a.cylinder(0.165,0.165,0.035,[t,0.36,0],n("#64748b"),[0,0,0],18),a.cylinder(0.05,0.05,0.3,[t,0.16,0],b,[Math.PI/2,0,0],10)},animate:(a)=>({pos:[0,Math.sin(a*C+r)*0.13,0]})}},L=(e)=>{let t=-0.66+e*0.44,r=[0,Math.PI,Math.PI,0][e]??0;return{id:`rod-${e+1}`,name:`Connecting Rod ${e+1}`,desc:"Links piston to crankshaft, turning the piston's straight push into rotation.",explode:[0,0.55,0.55],build:(a)=>{a.box(0.09,0.52,0.07,[t,-0.08,0],n("#f59e0b")),a.cylinder(0.09,0.09,0.1,[t,-0.34,0],n("#b45309"),[0,0,Math.PI/2],12)},animate:(a)=>({pos:[0,Math.sin(a*C+r)*0.07,Math.cos(a*C+r)*0.05],rot:[Math.cos(a*C+r)*0.22,0,0]})}},D=[{key:"apple",label:"Apple",aliases:["apple"],blurb:"A crisp red apple, stem and leaf included.",facts:"An apple is mostly water with sugars, fiber and vitamins. Skin protects the flesh; the core holds seeds that can grow a new tree, though orchard apples are grafted to keep the variety true.",scale:1.15,parts:[{id:"skin",name:"Skin",shell:!0,explode:[0,0.85,0],desc:"Waxy outer layer that protects the fruit and holds in moisture. Most of the fiber and many antioxidants live here.",build:(e)=>e.lathe([[0.02,-0.52],[0.34,-0.46],[0.52,-0.2],[0.56,0.12],[0.48,0.4],[0.3,0.52],[0.1,0.5]],[0,0,0],n("#dc2626"))},{id:"flesh",name:"Flesh",explode:[-0.85,0,0],desc:"Pale, juicy tissue — about 85% water plus sugars. It browns in air because enzymes react with oxygen.",build:(e)=>e.lathe([[0.02,-0.46],[0.3,-0.4],[0.46,-0.16],[0.49,0.12],[0.42,0.36],[0.24,0.46],[0.08,0.44]],[0,0,0],n("#fef3c7"))},{id:"core",name:"Core",explode:[0.85,0,0],desc:"Tough central chamber that holds and protects the seeds.",build:(e)=>e.lathe([[0.02,-0.34],[0.14,-0.2],[0.17,0.05],[0.13,0.3],[0.04,0.4]],[0,0,0],n("#fde68a"))},{id:"seeds",name:"Seeds",explode:[0,-0.8,0.35],desc:"Five dark seeds in star-shaped chambers. Each could grow a tree — but a different-tasting apple than its parent.",build:(e)=>{for(let t=0;t<5;t++){let r=t/5*Math.PI*2;e.sphere(0.055,[Math.cos(r)*0.09,0.02,Math.sin(r)*0.09],n("#451a03"),[0.7,1.5,0.45],[0,-r,0.3])}}},{id:"stem-leaf",name:"Stem & Leaf",explode:[0.45,0.95,0],desc:"The stem connected the apple to the tree, carrying water and sugars while it grew.",build:(e)=>{e.tube([[0,0.48,0],[0.03,0.66,0],[0.1,0.8,0]],0.035,n("#713f12")),e.extrude([[0,0],[0.16,0.09],[0.34,0.05],[0.4,-0.03],[0.2,-0.09],[0.02,-0.05]],0.02,[0.12,0.72,0],n("#16a34a"),[0.2,0,0.35])}}]},{key:"banana",label:"Banana",aliases:["banana"],blurb:"A ripe yellow banana.",facts:"Bananas are berries botanically. The peel protects soft, potassium-rich flesh; ripening converts starch to sugar, which is why ripe bananas taste sweeter.",scale:1.2,parts:[{id:"peel",name:"Peel",shell:!0,explode:[0,-0.8,0],desc:"Thick protective skin. It turns yellow as chlorophyll breaks down during ripening, then brown spots appear as sugars rise.",build:(e)=>{for(let t=0;t<=10;t++){let r=t/10,a=-0.9+r*1.9,s=0.16*Math.sin(Math.min(1,r*1.15)*Math.PI*0.62)+0.03;e.sphere(s,[Math.sin(a)*0.95,-Math.cos(a)*0.55+0.28,0],n("#facc15"),[1,1,0.88])}}},{id:"fruit",name:"Fruit Flesh",explode:[0,0.8,0],desc:"Soft edible flesh, rich in potassium and quick energy sugars.",build:(e)=>{for(let t=0;t<=10;t++){let r=t/10,a=-0.88+r*1.86,s=0.125*Math.sin(Math.min(1,r*1.15)*Math.PI*0.62)+0.02;e.sphere(s,[Math.sin(a)*0.95,-Math.cos(a)*0.55+0.3,0],n("#fef9c3"),[1,1,0.85])}}},{id:"stem",name:"Stem (Crown)",explode:[-0.85,0.55,0],desc:"Where the banana attached to the bunch on the plant.",build:(e)=>e.cylinder(0.05,0.075,0.3,[-0.82,0.62,0],n("#65a30d"),[0,0,0.7],10)},{id:"tip",name:"Blossom Tip",explode:[0.9,0.5,0],desc:"Remnant of the flower the fruit grew from.",build:(e)=>e.sphere(0.055,[0.8,0.52,0],n("#3f2d10"),[1,0.8,1])}]},{key:"sports-car",label:"Lamborghini-Style Sports Car",aliases:["lamborghini","lambo","sports car","supercar","car","race car"],blurb:"A wedge-shaped V12-style supercar hologram.",facts:"Mid-engine supercars put the engine behind the seats for balance. A low wedge body cuts drag; wide tires and big brakes handle the power. This is a stylized educational model, not a real Lamborghini CAD file.",scale:0.95,parts:[{id:"body",name:"Body Shell",shell:!0,explode:[0,1,0],desc:"Low wedge bodywork. The sharp nose and sloping tail slice through air and press the car down at speed.",build:(e)=>{e.extrude([[-1.65,-0.28],[-1.7,0.02],[-1.35,0.14],[-0.55,0.2],[0.15,0.52],[0.75,0.55],[1.25,0.34],[1.68,0.3],[1.72,-0.05],[1.6,-0.28]],1.24,[0,0.08,0],n("#f97316")),e.box(0.5,0.1,1.3,[1.62,0.52,0],v),e.box(0.08,0.22,0.08,[1.5,0.38,0.45],v),e.box(0.08,0.22,0.08,[1.5,0.38,-0.45],v),e.box(0.06,0.09,0.34,[-1.68,0.08,0.38],n("#fef08a")),e.box(0.06,0.09,0.34,[-1.68,0.08,-0.38],n("#fef08a")),e.box(0.05,0.07,0.9,[1.73,0.14,0],n("#ef4444"))}},{id:"canopy",name:"Glass Canopy",shell:!0,explode:[0,1.55,0],desc:"Tinted cockpit glass wrapping the two seats.",build:(e)=>e.extrude([[-0.5,0.18],[0.12,0.54],[0.72,0.56],[1.18,0.32],[0.6,0.2],[-0.1,0.16]],1.02,[0,0.1,0],n("#082f49"))},{id:"chassis",name:"Chassis",explode:[0,-0.75,0],desc:"The stiff frame everything bolts to. Supercars use carbon-fiber tubs for strength at low weight.",build:(e)=>{e.box(3.1,0.14,1.34,[0,-0.3,0],n("#334155")),e.box(1.1,0.3,1.1,[0.25,-0.08,0],n("#475569")),e.box(0.42,0.34,0.42,[0.05,0.12,0.3],n("#7c2d12")),e.box(0.42,0.34,0.42,[0.05,0.12,-0.3],n("#7c2d12"))}},{id:"wheels",name:"Wheels & Tires",explode:[0,-0.35,1.05],desc:"Wide, sticky tires are the only contact with the road — all acceleration, braking and cornering goes through four patches of rubber.",build:(e)=>{I(e,[-1.12,-0.42,0.66],0.34),I(e,[-1.12,-0.42,-0.66],0.34),I(e,[1.14,-0.42,0.66],0.37),I(e,[1.14,-0.42,-0.66],0.37)}},{id:"suspension",name:"Suspension",explode:[0,0.15,-1.1],desc:"Double-wishbone arms and coil springs keep tires planted over bumps while controlling body roll.",build:(e)=>{for(let[t,r]of[[-1.12,0.66],[-1.12,-0.66],[1.14,0.66],[1.14,-0.66]])e.strut([t-0.25,-0.18,r*0.45],[t,-0.42,r],0.035,b),e.strut([t+0.25,-0.18,r*0.45],[t,-0.42,r],0.035,b),e.torus(0.09,0.028,[t,-0.28,r*0.72],n("#ef4444"),[Math.PI/2,0,0])}},{id:"engine",name:"V12 Engine",explode:[1.15,0.65,0],desc:"Mid-mounted engine behind the seats for balance. Twelve cylinders in a V make huge power and that famous scream.",build:(e)=>{e.box(0.85,0.42,0.85,[0.95,0.02,0],n("#64748b")),e.box(0.7,0.16,0.3,[0.95,0.3,0.24],n("#b91c1c"),[0,0,0]),e.box(0.7,0.16,0.3,[0.95,0.3,-0.24],n("#b91c1c"));for(let t=0;t<6;t++)e.cylinder(0.045,0.045,0.34,[0.68+t*0.11,0.38,0.13],b,[0.5,0,0],8),e.cylinder(0.045,0.045,0.34,[0.68+t*0.11,0.38,-0.13],b,[-0.5,0,0],8);e.tube([[1.35,-0.05,0.2],[1.6,-0.12,0.15],[1.78,-0.1,0.12]],0.06,n("#d6d3d1")),e.tube([[1.35,-0.05,-0.2],[1.6,-0.12,-0.15],[1.78,-0.1,-0.12]],0.06,n("#d6d3d1"))}},{id:"transmission",name:"Transmission",explode:[0.4,-0.85,0.6],desc:"Dual-clutch gearbox that swaps gears in milliseconds, sending power to all four wheels.",build:(e)=>{e.box(0.6,0.34,0.5,[0.42,-0.22,0],n("#78716c")),e.cylinder(0.07,0.07,1.9,[-0.35,-0.3,0],b,[0,0,Math.PI/2],10),e.cylinder(0.16,0.16,0.4,[-1.12,-0.36,0],n("#57534e"),[Math.PI/2,0,0],12)}},{id:"brakes",name:"Carbon Brakes",explode:[-0.7,-0.6,0.95],desc:"Huge carbon-ceramic discs and calipers that stop the car from 200 mph without fading.",build:(e)=>{for(let[t,r]of[[-1.12,0.6],[-1.12,-0.6],[1.14,0.6],[1.14,-0.6]])e.cylinder(0.24,0.24,0.05,[t,-0.42,r],n("#a8a29e"),[Math.PI/2,0,0],20),e.box(0.14,0.2,0.1,[t+0.18,-0.36,r],n("#facc15"))}}]},{key:"heart",label:"Human Heart",aliases:["human heart","heart"],blurb:"A beating human heart with chambers, valves and great vessels.",facts:"The heart is a fist-sized muscle with four chambers. The right side pumps blood to the lungs; the left side pumps oxygen-rich blood to the body. Valves keep flow one-way. It beats about 100,000 times a day.",scale:1.25,parts:[{id:"left-ventricle",name:"Left Ventricle",explode:[0.75,-0.45,0],desc:"The strongest chamber — thick muscle that pumps oxygen-rich blood out to the whole body.",build:(e)=>e.sphere(0.5,[0.16,-0.28,0],n("#b91c1c"),[0.95,1.35,0.95],[0,0,0.35])},{id:"right-ventricle",name:"Right Ventricle",explode:[-0.8,-0.4,0.3],desc:"Pumps oxygen-poor blood to the lungs to pick up fresh oxygen.",build:(e)=>e.sphere(0.42,[-0.3,-0.22,0.14],n("#dc2626"),[0.9,1.25,0.9],[0,0,0.3])},{id:"atria",name:"Atria (Upper Chambers)",explode:[0,0.85,0],desc:"Two receiving chambers on top. Blood collects here, then drops into the ventricles below.",build:(e)=>{e.sphere(0.34,[0.26,0.34,-0.05],n("#ef4444"),[1,0.85,1]),e.sphere(0.32,[-0.3,0.32,0.1],n("#f87171"),[1,0.85,1])}},{id:"aorta",name:"Aorta",explode:[0.55,1.05,-0.3],desc:"The body's largest artery. It arches up from the left ventricle and branches to feed everything.",build:(e)=>e.tube([[0.18,0.35,-0.05],[0.22,0.78,-0.05],[0.05,1,-0.08],[-0.3,0.92,-0.1],[-0.42,0.6,-0.12]],0.13,n("#fca5a5"))},{id:"pulmonary",name:"Pulmonary Artery",explode:[-0.75,0.8,0.35],desc:"Carries oxygen-poor blood from the right ventricle to the lungs — the only artery carrying 'blue' blood.",build:(e)=>e.tube([[-0.22,0.28,0.2],[-0.3,0.62,0.22],[-0.55,0.8,0.1],[-0.8,0.72,-0.05]],0.11,n("#60a5fa"))},{id:"vena-cava",name:"Vena Cava & Veins",explode:[-0.35,1,-0.55],desc:"Big veins returning used blood from the body into the right atrium.",build:(e)=>{e.tube([[-0.34,0.45,-0.05],[-0.38,0.85,-0.08],[-0.36,1.12,-0.08]],0.1,n("#3b82f6")),e.tube([[0.42,0.42,-0.15],[0.68,0.55,-0.2],[0.85,0.5,-0.2]],0.07,n("#f87171"))}},{id:"valves",name:"Valves",explode:[0,0.1,1],desc:"Four one-way flap valves. They snap shut each beat — that's the 'lub-dub' sound of a heartbeat.",build:(e)=>{e.cylinder(0.17,0.2,0.05,[0.18,0.12,0],n("#fde68a"),[0.2,0,0.15],14),e.cylinder(0.15,0.18,0.05,[-0.28,0.1,0.14],n("#fde68a"),[0.2,0,-0.1],14),e.cylinder(0.11,0.13,0.04,[0.2,0.44,-0.05],n("#fef3c7"),[0,0,0],12),e.cylinder(0.1,0.12,0.04,[-0.24,0.4,0.2],n("#fef3c7"),[0,0,0],12)}},{id:"coronary",name:"Coronary Vessels",explode:[0.3,-0.75,0.7],desc:"The heart's own fuel lines, wrapping the muscle to feed it oxygen. A blockage here causes a heart attack.",build:(e)=>{e.tube([[0.05,0.32,0.42],[0.3,0.05,0.48],[0.28,-0.4,0.4],[0.12,-0.72,0.28]],0.035,n("#fda4af")),e.tube([[-0.35,0.25,0.42],[-0.5,-0.1,0.36],[-0.38,-0.5,0.3]],0.03,n("#fda4af")),e.tube([[0.3,0.05,0.48],[0.55,-0.15,0.32]],0.025,n("#fda4af"))}}]},{key:"engine",label:"Four-Stroke Engine",aliases:["miniature engine","v8 engine","engine","motor","four stroke","four-stroke"],blurb:"A working four-stroke engine — watch intake, compression, power, exhaust.",facts:"A four-stroke engine repeats intake, compression, power and exhaust over two crankshaft revolutions. Only the power stroke pushes; the flywheel's momentum carries the rest. This cutaway model animates the real sequence.",scale:1.15,parts:[{id:"block",name:"Engine Block",shell:!0,explode:[0,-0.95,0],desc:"The cast foundation holding the cylinders. Coolant passages inside carry heat away.",build:(e)=>{e.box(1.95,0.95,0.42,[0,-0.02,-0.34],n("#475569")),e.box(1.95,0.12,0.7,[0,0.44,-0.12],n("#64748b"));for(let t=0;t<4;t++){let r=-0.66+t*0.44;e.torus(0.19,0.032,[r,0.44,0],n("#334155"),[Math.PI/2,0,0]),e.torus(0.19,0.032,[r,-0.02,0],n("#334155"),[Math.PI/2,0,0]),e.box(0.05,0.5,0.05,[r-0.19,0.21,-0.1],n("#334155")),e.box(0.05,0.5,0.05,[r+0.19,0.21,-0.1],n("#334155"))}}},{id:"head",name:"Cylinder Head & Valves",explode:[0,1.15,0],desc:"Seals the cylinders and holds the valves and spark plugs. Valves open and close in time with each stroke.",build:(e)=>{e.box(1.95,0.3,0.8,[0,0.68,0],n("#94a3b8")),e.box(1.7,0.14,0.55,[0,0.9,0],n("#b91c1c"));for(let t=0;t<4;t++){let r=-0.66+t*0.44;e.cylinder(0.055,0.075,0.2,[r-0.09,0.48,0],n("#facc15"),[0,0,0.25],10),e.cylinder(0.055,0.075,0.2,[r+0.09,0.48,0],n("#38bdf8"),[0,0,-0.25],10),e.cylinder(0.035,0.035,0.24,[r,0.56,0],n("#f8fafc"),[0,0,0],8),e.sphere(0.045,[r,0.7,0],A)}}},B(0),B(1),B(2),B(3),L(0),L(1),L(2),L(3),{id:"crankshaft",name:"Crankshaft",explode:[0,-0.55,0.8],desc:"The spinning backbone. Offset crank pins convert piston pushes into rotation that drives the wheels.",build:(e)=>{e.cylinder(0.07,0.07,2.05,[0,0,0],b,[0,0,Math.PI/2],12);for(let t=0;t<4;t++){let r=-0.66+t*0.44,a=t===1||t===2?-1:1;e.cylinder(0.055,0.055,0.2,[r,a*0.13,0],n("#cbd5e1"),[0,0,Math.PI/2],10),e.box(0.09,0.34,0.2,[r-0.14,a*-0.06,0],n("#64748b")),e.box(0.09,0.34,0.2,[r+0.14,a*-0.06,0],n("#64748b"))}},animate:(e)=>({pos:[0,-0.34,0],rot:[e*C,0,0]})},{id:"camshaft",name:"Camshaft",explode:[0.9,1,0.4],desc:"Egg-shaped cam lobes push the valves open at exactly the right moment, driven by a belt or chain from the crank.",build:(e)=>{e.cylinder(0.05,0.05,1.9,[0,0,0],n("#a16207"),[0,0,Math.PI/2],10);for(let t=0;t<8;t++)e.sphere(0.085,[-0.77+t*0.22,0.03,0],n("#eab308"),[0.55,1.25,1],[t*0.8,0,0])},animate:(e)=>({pos:[0,0.98,0.28],rot:[e*C/2,0,0]})},{id:"intake",name:"Intake Manifold",explode:[-1.05,0.55,0],desc:"Pipes that deliver the fuel-air mixture evenly to each cylinder.",build:(e)=>{e.tube([[-1.25,0.75,0.3],[-0.9,0.72,0.3],[-0.66,0.62,0.18]],0.07,n("#38bdf8")),e.tube([[-1.25,0.75,0.3],[-0.6,0.78,0.34],[-0.22,0.62,0.18]],0.07,n("#38bdf8")),e.tube([[-1.25,0.75,0.3],[-0.2,0.8,0.36],[0.22,0.62,0.18]],0.07,n("#38bdf8")),e.tube([[-1.25,0.75,0.3],[0.3,0.78,0.34],[0.66,0.62,0.18]],0.07,n("#38bdf8")),e.cylinder(0.13,0.13,0.22,[-1.32,0.75,0.3],b,[0,0,Math.PI/2],14)}},{id:"exhaust",name:"Exhaust Manifold",explode:[1.05,0.4,-0.4],desc:"Collects burnt gases from each cylinder and routes them to the exhaust pipe.",build:(e)=>{for(let t=0;t<4;t++){let r=-0.66+t*0.44;e.tube([[r,0.55,-0.3],[r+0.15,0.3,-0.52],[1.15,0.12,-0.55]],0.06,n("#b45309"))}e.tube([[1.15,0.12,-0.55],[1.45,0.05,-0.5]],0.09,n("#92400e"))}},{id:"flywheel",name:"Flywheel",explode:[1.25,-0.4,0],desc:"Heavy spinning disc that stores momentum, smoothing the gaps between power strokes.",build:(e)=>{e.cylinder(0.42,0.42,0.1,[0,0,0],n("#78716c"),[0,0,Math.PI/2],28),e.cylinder(0.14,0.14,0.14,[0,0,0],b,[0,0,Math.PI/2],14);for(let t=0;t<6;t++){let r=t/6*Math.PI*2;e.sphere(0.05,[0,Math.cos(r)*0.3,Math.sin(r)*0.3],v)}},animate:(e)=>({pos:[1.18,-0.34,0],rot:[e*C,0,0]})},{id:"oilpan",name:"Oil Pan",explode:[0,-1.25,0.3],desc:"Reservoir of engine oil that lubricates every moving part. The pump circulates it constantly.",build:(e)=>{e.box(1.8,0.26,0.72,[0,-0.62,0],n("#1f2937")),e.box(1.5,0.1,0.55,[0,-0.78,0],n("#111827"))}}]}];D.push({key:"airplane",label:"Airplane",aliases:["airplane","aeroplane","plane","jet","aircraft"],blurb:"A twin-engine passenger jet.",facts:"Wings generate lift as air flows faster over the curved top. Jet engines compress air, burn fuel, and blast exhaust backward for thrust. Control surfaces on wings and tail steer the plane in three axes.",scale:0.9,parts:[{id:"fuselage",name:"Fuselage",shell:!0,explode:[0,0.9,0],desc:"The pressurized tube carrying passengers and cargo. It must hold sea-level-ish air pressure at 35,000 feet.",build:(e)=>{e.lathe([[0.02,-1.9],[0.22,-1.75],[0.34,-1.3],[0.38,-0.4],[0.38,0.9],[0.32,1.5],[0.16,1.85],[0.03,1.95]],[0,0,0],n("#e2e8f0"),[0,0,Math.PI/2]),e.box(2.4,0.07,0.05,[-0.2,0.16,0.37],R),e.box(2.4,0.07,0.05,[-0.2,0.16,-0.37],R),e.box(0.34,0.12,0.4,[-1.62,0.2,0],n("#0c4a6e")),e.box(3,0.09,0.78,[0,-0.14,0],n("#0284c7"))}},{id:"wings",name:"Wings",explode:[0,-0.15,1.1],desc:"Airfoil-shaped wings create lift. Fuel is stored inside them, close to the center of gravity.",build:(e)=>{e.extrude([[0.55,0],[0.15,1.65],[-0.28,1.65],[-0.5,0]],0.09,[0.05,-0.08,0],n("#cbd5e1"),[Math.PI/2,0,0]),e.extrude([[0.55,0],[0.15,-1.65],[-0.28,-1.65],[-0.5,0]],0.09,[0.05,-0.08,0],n("#cbd5e1"),[Math.PI/2,0,0]),e.box(0.3,0.22,0.05,[-0.12,0.02,1.62],n("#0284c7"),[0,0,0.4]),e.box(0.3,0.22,0.05,[-0.12,0.02,-1.62],n("#0284c7"),[0,0,0.4])}},{id:"engines",name:"Jet Engines",explode:[-0.5,-0.85,0.7],desc:"Turbofans suck in air, compress it, burn fuel, and blast it out the back. The big front fan provides most of the thrust.",build:(e)=>{for(let t of[0.85,-0.85])e.cylinder(0.21,0.17,0.72,[-0.32,-0.38,t],n("#64748b"),[0,0,Math.PI/2],18),e.cylinder(0.19,0.19,0.05,[-0.69,-0.38,t],v,[0,0,Math.PI/2],18),e.cone(0.07,0.2,[-0.72,-0.38,t],b,[0,0,Math.PI/2]),e.box(0.3,0.26,0.06,[-0.2,-0.12,t],n("#94a3b8"))}},{id:"tail",name:"Tail Assembly",explode:[1.15,0.55,0],desc:"Vertical fin keeps the nose pointed straight; horizontal stabilizers balance pitch.",build:(e)=>{e.extrude([[1.35,0.15],[1.85,0.95],[2.05,0.95],[1.95,0.15]],0.08,[0,0,0],n("#0284c7")),e.extrude([[1.55,0],[1.8,0.72],[2.02,0.72],[1.95,0]],0.07,[0,0.08,0],n("#cbd5e1"),[Math.PI/2,0,0]),e.extrude([[1.55,0],[1.8,-0.72],[2.02,-0.72],[1.95,0]],0.07,[0,0.08,0],n("#cbd5e1"),[Math.PI/2,0,0])}},{id:"control-surfaces",name:"Control Surfaces",explode:[0.7,0.35,-1],desc:"Ailerons roll the plane, elevators pitch it, the rudder yaws it. Flaps extend for slow takeoff and landing.",build:(e)=>{e.box(0.34,0.04,0.85,[0.32,-0.06,1.05],n("#f59e0b"),[0,0.18,0]),e.box(0.34,0.04,0.85,[0.32,-0.06,-1.05],n("#f59e0b"),[0,-0.18,0]),e.box(0.3,0.04,0.6,[1.98,0.08,0.38],n("#f59e0b")),e.box(0.3,0.04,0.6,[1.98,0.08,-0.38],n("#f59e0b")),e.box(0.26,0.62,0.04,[2,0.55,0],n("#f59e0b"))}},{id:"landing-gear",name:"Landing Gear",explode:[0,-1.05,0],desc:"Hydraulic struts and multi-wheel bogies absorb the landing impact, then fold away to cut drag.",build:(e)=>{e.strut([-1.35,-0.3,0],[-1.35,-0.72,0],0.04,b),I(e,[-1.35,-0.8,0.09],0.13),I(e,[-1.35,-0.8,-0.09],0.13);for(let t of[0.42,-0.42])e.strut([0.25,-0.32,t],[0.25,-0.72,t],0.05,b),I(e,[0.12,-0.82,t],0.16),I(e,[0.38,-0.82,t],0.16)}}]},{key:"motorcycle",label:"Motorcycle",aliases:["motorcycle","motorbike","bike"],blurb:"A sport motorcycle, frame to exhaust.",facts:"A motorcycle balances by steering into leans; gyroscopic wheel forces help at speed. The chain drive transfers engine power to the rear wheel efficiently.",scale:1,parts:[{id:"frame",name:"Frame",explode:[0,0.85,0],desc:"The skeleton holding engine, wheels and rider. Sport bikes use aluminum twin-spar frames for stiffness.",build:(e)=>{e.strut([-0.75,0.45,0],[0.15,0.32,0],0.055,n("#dc2626")),e.strut([0.15,0.32,0],[0.72,0.52,0],0.05,n("#dc2626")),e.strut([-0.75,0.45,0],[-0.25,-0.32,0],0.055,n("#b91c1c")),e.strut([0.72,0.52,0],[0.25,-0.3,0],0.05,n("#b91c1c")),e.strut([-0.25,-0.32,0],[0.25,-0.3,0],0.05,n("#991b1b"))}},{id:"wheels",name:"Wheels",explode:[0,-0.55,0.95],desc:"Lightweight wheels with sticky tires. The front does most of the braking; the rear delivers the power.",build:(e)=>{I(e,[-1.05,-0.45,0],0.46),I(e,[1.05,-0.45,0],0.46)}},{id:"fork-handlebar",name:"Fork & Handlebars",explode:[-0.95,0.6,0],desc:"Telescopic front fork absorbs bumps and steers. Handlebars give the rider leverage to lean the bike.",build:(e)=>{e.strut([-0.78,0.52,0.09],[-1.05,-0.45,0.09],0.04,b),e.strut([-0.78,0.52,-0.09],[-1.05,-0.45,-0.09],0.04,b),e.tube([[-0.72,0.62,-0.42],[-0.78,0.66,0],[-0.72,0.62,0.42]],0.035,v),e.sphere(0.09,[-0.88,0.38,0],n("#fef08a"),[0.7,1,1.3])}},{id:"tank-seat",name:"Tank & Seat",shell:!0,explode:[0.25,1.1,0],desc:"Fuel tank between the rider's knees; the seat and tail unit shape airflow and rider position.",build:(e)=>{e.sphere(0.34,[-0.18,0.5,0],n("#dc2626"),[1.5,0.72,0.85]),e.box(0.85,0.13,0.34,[0.55,0.56,0],v,[0,0,0.1]),e.extrude([[0.55,0.5],[1.15,0.72],[1.22,0.6],[0.7,0.42]],0.3,[0,0,0],n("#991b1b"))}},{id:"engine",name:"Engine",explode:[0,-0.35,-0.95],desc:"Compact multi-cylinder engine low in the frame for a low center of gravity.",build:(e)=>{e.box(0.62,0.5,0.44,[-0.05,-0.18,0],n("#64748b")),e.cylinder(0.19,0.19,0.5,[0.05,-0.22,0],n("#475569"),[Math.PI/2,0,0],16);for(let t=0;t<4;t++)e.box(0.5,0.04,0.48,[-0.12,0.02+t*0.09,0],b)}},{id:"swingarm-chain",name:"Swingarm & Chain",explode:[0.95,-0.3,0.55],desc:"The swingarm pivots to let the rear wheel follow bumps; the chain drives it from the gearbox sprocket.",build:(e)=>{e.strut([0.22,-0.28,0.14],[1.05,-0.45,0.1],0.05,n("#334155")),e.strut([0.22,-0.28,-0.14],[1.05,-0.45,-0.1],0.05,n("#334155")),e.tube([[0.18,-0.2,0.17],[0.65,-0.28,0.15],[1.05,-0.38,0.12]],0.025,n("#f59e0b")),e.tube([[0.18,-0.38,0.17],[0.65,-0.5,0.15],[1.05,-0.52,0.12]],0.025,n("#f59e0b")),e.cylinder(0.17,0.17,0.04,[1.05,-0.45,0.12],n("#a8a29e"),[Math.PI/2,0,0],18)}},{id:"exhaust",name:"Exhaust",explode:[0.55,-0.85,-0.6],desc:"Routes hot exhaust gas away while tuning back-pressure for power and sound.",build:(e)=>{e.tube([[-0.3,-0.05,-0.2],[-0.15,-0.42,-0.26],[0.45,-0.5,-0.28],[0.95,-0.32,-0.26]],0.055,n("#d6d3d1")),e.cylinder(0.09,0.11,0.55,[1.08,-0.26,-0.26],n("#78716c"),[0,0,Math.PI/2-0.25],14)}},{id:"brakes",name:"Brakes",explode:[-0.85,-0.75,0.6],desc:"Twin front discs do most stopping. Squeezing the lever clamps pads onto spinning discs.",build:(e)=>{e.cylinder(0.26,0.26,0.035,[-1.05,-0.45,0.13],n("#a8a29e"),[Math.PI/2,0,0],22),e.cylinder(0.26,0.26,0.035,[-1.05,-0.45,-0.13],n("#a8a29e"),[Math.PI/2,0,0],22),e.box(0.13,0.2,0.09,[-0.84,-0.32,0.14],n("#facc15")),e.box(0.13,0.2,0.09,[-0.84,-0.32,-0.14],n("#facc15"))}}]},{key:"helicopter",label:"Helicopter",aliases:["helicopter","chopper"],blurb:"A helicopter with spinning main and tail rotors.",facts:"The main rotor is a spinning wing providing lift and thrust. The tail rotor cancels the torque that would spin the body. Tilting the rotor disc steers the helicopter.",scale:0.95,parts:[{id:"cabin",name:"Cabin & Fuselage",shell:!0,explode:[0,-0.8,0],desc:"Lightweight body housing crew and passengers, with big windows for visibility.",build:(e)=>{e.sphere(0.55,[-0.25,0,0],n("#0369a1"),[1.45,0.95,0.9]),e.sphere(0.42,[-0.62,0.08,0],n("#7dd3fc"),[1,0.85,0.95]),e.box(0.7,0.28,0.7,[0.28,0.42,0],n("#334155"))}},{id:"main-rotor",name:"Main Rotor",explode:[0,1.1,0],desc:"Long blades spin to create lift. Changing each blade's pitch as it rotates controls climb and direction.",build:(e)=>{e.cylinder(0.09,0.11,0.3,[0,0,0],b,[0,0,0],12);for(let t=0;t<4;t++){let r=t/4*Math.PI*2;e.box(1.7,0.035,0.17,[Math.cos(r)*0.9,0.16,Math.sin(r)*0.9],v,[0,-r,0]),e.box(0.22,0.04,0.18,[Math.cos(r)*1.68,0.16,Math.sin(r)*1.68],n("#facc15"),[0,-r,0])}},animate:(e)=>({pos:[0.05,0.72,0],rot:[0,e*9,0]})},{id:"tail-boom",name:"Tail Boom",explode:[1.1,0.25,0],desc:"Tapered boom carrying the tail rotor far enough back to counter main-rotor torque.",build:(e)=>{e.cylinder(0.07,0.2,1.7,[1.25,0.18,0],n("#0369a1"),[0,0,Math.PI/2+0.06],14),e.box(0.5,0.42,0.05,[1.95,0.42,0],n("#0284c7"),[0,0,0.25])}},{id:"tail-rotor",name:"Tail Rotor",explode:[1.35,0.75,0.55],desc:"Sideways propeller that stops the body spinning and yaws the nose left or right.",build:(e)=>{e.cylinder(0.06,0.06,0.12,[0,0,0],b,[Math.PI/2,0,0],10),e.box(0.09,0.85,0.03,[0,0,0],v),e.box(0.85,0.09,0.03,[0,0,0],v)},animate:(e)=>({pos:[2.05,0.38,0.12],rot:[0,0,e*22]})},{id:"skids",name:"Landing Skids",explode:[0,-1.15,0.4],desc:"Simple tube skids — light, tough, and fine for landing almost anywhere flat.",build:(e)=>{for(let t of[0.45,-0.45])e.tube([[-0.95,-0.62,t],[-0.7,-0.78,t],[0.55,-0.78,t],[0.8,-0.66,t]],0.045,b),e.strut([-0.45,-0.42,t*0.6],[-0.4,-0.76,t],0.04,b),e.strut([0.35,-0.42,t*0.6],[0.38,-0.76,t],0.04,b)}},{id:"engine-gearbox",name:"Engine & Gearbox",explode:[0.35,0.95,-0.7],desc:"Turbine engine plus a reduction gearbox that slows turbine speed down to rotor speed.",build:(e)=>{e.cylinder(0.2,0.24,0.62,[0.3,0.55,0],n("#64748b"),[0,0,Math.PI/2],14),e.box(0.42,0.3,0.42,[0.02,0.58,0],n("#b45309")),e.tube([[0.62,0.55,0.15],[0.85,0.5,0.25]],0.07,v)}}]},{key:"rocket",label:"Rocket",aliases:["rocket"],blurb:"A crewed launch rocket, capsule to engine.",facts:"Rockets work by Newton's third law: throwing mass backward pushes the rocket forward, even in vacuum. Most of a rocket's mass is fuel; stages drop away when empty.",scale:0.95,parts:[{id:"capsule",name:"Crew Capsule",explode:[0,1.15,0],desc:"Pressurized cabin for astronauts, with heat shield for the fiery return through the atmosphere.",build:(e)=>{e.lathe([[0.34,0],[0.36,0.18],[0.28,0.48],[0.12,0.68],[0.03,0.78]],[0,0.78,0],n("#e2e8f0")),e.sphere(0.09,[0,1.18,0.3],R,[1.2,0.8,0.5]),e.cone(0.07,0.34,[0,1.72,0],n("#ef4444"))}},{id:"fuel-tank",name:"Fuel Tank",shell:!0,explode:[-0.95,0.15,0],desc:"Huge insulated tank of liquid hydrogen and oxygen. It is most of the rocket's size — and weight.",build:(e)=>{e.cylinder(0.36,0.36,1.7,[0,-0.15,0],n("#f97316"),[0,0,0],22),e.sphere(0.36,[0,0.7,0],n("#fb923c"),[1,0.55,1]),e.cylinder(0.37,0.37,0.14,[0,0.35,0],n("#e2e8f0"),[0,0,0],22)}},{id:"boosters",name:"Solid Boosters",explode:[0.95,-0.25,0.55],desc:"Strap-on boosters give enormous extra thrust for the first minutes, then fall away.",build:(e)=>{for(let t of[0.55,-0.55])e.cylinder(0.17,0.17,1.5,[t,-0.35,0],n("#cbd5e1"),[0,0,0],16),e.cone(0.17,0.4,[t,0.6,0],n("#94a3b8")),e.cylinder(0.1,0.17,0.26,[t,-1.22,0],v,[0,0,0],14)}},{id:"engine",name:"Main Engine",explode:[0,-1.2,0],desc:"Burns fuel and oxidizer in a chamber; the bell nozzle expands exhaust to supersonic speed for thrust.",build:(e)=>{e.cylinder(0.16,0.2,0.3,[0,-1.12,0],b,[0,0,0],14),e.lathe([[0.1,0],[0.16,-0.18],[0.28,-0.42]],[0,-1.24,0],n("#78716c")),e.cone(0.16,0.55,[0,-1.85,0],n("#38bdf8"),[Math.PI,0,0])}},{id:"fins",name:"Stabilizer Fins",explode:[0.65,-0.85,-0.7],desc:"Small fins keep the rocket pointing straight during the early, slow part of flight.",build:(e)=>{for(let t=0;t<3;t++){let r=t/3*Math.PI*2+0.5;e.extrude([[0.3,-0.7],[0.72,-1.25],[0.34,-1.25]],0.05,[0,0,0],n("#0284c7"),[0,-r,0])}}}]},{key:"spaceship",label:"Spaceship",aliases:["spaceship","space ship","starship","ufo"],blurb:"A futuristic starfighter hologram.",facts:"A fictional design: swept wings for atmosphere, big engines for space, and a reactor core powering everything. Real spacecraft need radiators to dump heat and shielding against radiation.",scale:0.95,parts:[{id:"hull",name:"Hull",shell:!0,explode:[0,0.9,0],desc:"Armored wedge hull. The pointed nose and swept shape help in atmosphere; in space, shape is about structure and shielding.",build:(e)=>{e.extrude([[-1.8,0],[-0.7,0.34],[0.9,0.4],[1.55,0.18],[1.55,-0.18],[0.9,-0.34],[-0.7,-0.3]],0.5,[0,0,0],n("#475569"),[Math.PI/2,0,0]),e.box(1.5,0.1,0.62,[0.75,0.28,0],n("#64748b")),e.box(0.7,0.06,0.2,[-1.05,0.16,0],A)}},{id:"cockpit",name:"Cockpit Dome",shell:!0,explode:[-0.55,1.25,0],desc:"Reinforced transparent canopy with heads-up displays projected inside.",build:(e)=>e.sphere(0.34,[-0.55,0.3,0],n("#38bdf8"),[1.5,0.7,0.95])},{id:"wings",name:"Swept Wings",explode:[0.45,-0.25,1.15],desc:"Wings with control surfaces for atmospheric flight, plus hardpoints for equipment.",build:(e)=>{e.extrude([[0.1,0.2],[1.35,1.55],[1.7,1.5],[1.5,0.2]],0.09,[0,-0.05,0],n("#334155"),[Math.PI/2,0,0]),e.extrude([[0.1,-0.2],[1.35,-1.55],[1.7,-1.5],[1.5,-0.2]],0.09,[0,-0.05,0],n("#334155"),[Math.PI/2,0,0]),e.box(0.5,0.05,0.14,[1.45,-0.02,1.42],A),e.box(0.5,0.05,0.14,[1.45,-0.02,-1.42],A)}},{id:"engines",name:"Ion Engines",explode:[1.25,0.3,0],desc:"Twin engines accelerate charged particles for efficient thrust; the blue glow is the exhaust plume.",build:(e)=>{for(let t of[0.42,-0.42])e.cylinder(0.2,0.26,0.6,[1.55,0.02,t],n("#64748b"),[0,0,Math.PI/2],16),e.cylinder(0.17,0.17,0.06,[1.87,0.02,t],A,[0,0,Math.PI/2],16),e.cone(0.15,0.7,[2.25,0.02,t],n("#0ea5e9"),[0,0,-Math.PI/2])}},{id:"reactor",name:"Reactor Core",explode:[0.2,0.45,-1.05],desc:"Fusion core generating power for engines, shields and life support. Magnetic fields contain the plasma.",build:(e)=>{e.sphere(0.3,[0,0,0],A),e.torus(0.44,0.05,[0,0,0],b,[Math.PI/2.6,0,0]),e.torus(0.44,0.05,[0,0,0],b,[0,0,Math.PI/2.6])},animate:(e)=>({pos:[0.45,0.05,0],rot:[0,e*0.9,0]})},{id:"cannons",name:"Pulse Cannons",explode:[-0.95,-0.5,0.85],desc:"Wing-mounted energy cannons fed directly from the reactor.",build:(e)=>{for(let t of[1.35,-1.35])e.cylinder(0.07,0.09,0.85,[0.95,-0.08,t],n("#94a3b8"),[0,0,Math.PI/2],10),e.sphere(0.06,[0.5,-0.08,t],n("#f472b6"))}}]},{key:"city",label:"Miniature City",aliases:["miniature city","city","town","skyline"],blurb:"A tiny downtown with towers, streets and a park.",facts:"Cities pack homes, jobs and transit into small areas. Tall buildings need deep foundations, elevator cores, and steel or concrete frames to resist wind sway.",scale:1,parts:[{id:"towers",name:"Skyscrapers",explode:[0,1,0],desc:"Steel-framed towers. The taller the building, the more engineering goes into wind, elevators and foundations.",build:(e)=>{let t=[[-0.95,-0.75,0.42,1.5,"#0369a1"],[-0.35,-0.85,0.5,2.1,"#0e7490"],[0.4,-0.8,0.44,1.75,"#155e75"],[1,-0.7,0.4,1.25,"#0369a1"],[-1,0.05,0.46,1.15,"#164e63"],[1.05,0.1,0.48,1.6,"#0e7490"],[-0.95,0.85,0.4,0.85,"#155e75"],[0.15,0.95,0.52,1.05,"#0369a1"],[0.95,0.9,0.42,0.95,"#164e63"]];for(let[r,a,s,o,i]of t){e.box(s,o,s,[r,o/2-0.55,a],n(i)),e.box(s*0.7,0.12,s*0.7,[r,o-0.48,a],n("#0f172a"));for(let h=0;h<Math.floor(o/0.22);h++)for(let d=0;d<3;d++){if((h*3+d+Math.floor(r*10))%3===0)continue;e.box(0.07,0.1,0.02,[r-s/2+0.1+d*(s/3),-0.35+h*0.22,a+s/2+0.012],n("#fde68a"))}}e.cylinder(0.02,0.035,0.6,[-0.35,1.85,-0.85],b,[0,0,0],8),e.sphere(0.05,[-0.35,2.18,-0.85],n("#ef4444"))}},{id:"streets",name:"Streets & Blocks",explode:[0,-0.85,0],desc:"Grid streets with lane markings. Grids make navigation and utilities simple to organize.",build:(e)=>{e.box(2.9,0.08,2.9,[0,-0.6,0],n("#1e293b"));for(let t of[-0.62,0.42]){e.box(2.9,0.02,0.34,[0,-0.55,t],n("#0f172a")),e.box(0.34,0.02,2.9,[t,-0.55,0],n("#0f172a"));for(let r=-4;r<=4;r++)e.box(0.16,0.015,0.045,[r*0.32,-0.535,t],n("#facc15")),e.box(0.045,0.015,0.16,[t,-0.535,r*0.32],n("#facc15"))}}},{id:"park",name:"Central Park",explode:[-1.05,0.35,0.75],desc:"Green space cools the city, cleans air, and gives people room to breathe.",build:(e)=>{e.box(0.85,0.06,0.85,[-0.15,-0.53,0.15],n("#15803d"));for(let[t,r]of[[-0.42,-0.05],[0.12,0.42],[-0.35,0.45],[0.18,-0.12]])e.cylinder(0.03,0.04,0.22,[t,-0.4,r],n("#713f12"),[0,0,0],8),e.sphere(0.15,[t,-0.18,r],n("#22c55e"),[1,1.15,1]);e.cylinder(0.17,0.19,0.05,[-0.15,-0.5,0.15],n("#38bdf8"),[0,0,0],16)}},{id:"transit",name:"Elevated Transit",explode:[0.85,0.65,-0.75],desc:"Trains move thousands of people per hour without traffic jams or parking lots.",build:(e)=>{e.box(2.9,0.07,0.3,[0,0.32,0.42],n("#475569"));for(let t=-3;t<=3;t++)e.box(0.09,0.85,0.09,[t*0.42,-0.12,0.42],b);e.box(1.15,0.26,0.26,[-0.3,0.5,0.42],n("#e2e8f0")),e.box(1.15,0.09,0.28,[-0.3,0.52,0.42],R),e.box(1.15,0.07,0.27,[-0.3,0.38,0.42],n("#0284c7"))}}]},{key:"solar-system",label:"Solar System",aliases:["solar system","planets"],blurb:"The Sun and eight orbiting planets (not to scale).",facts:"Eight planets orbit the Sun, held by gravity. Inner planets are rocky; outer giants are gas and ice. Sizes and distances here are compressed so everything fits — real gaps are vastly bigger.",scale:0.85,parts:[{id:"sun",name:"Sun",explode:[0,0.95,0],desc:"A star fusing hydrogen into helium. It holds 99.86% of the solar system's mass — gravity does the rest.",build:(e)=>{e.sphere(0.42,[0,0,0],n("#fbbf24")),e.sphere(0.47,[0,0,0],n("#f59e0b"),[1,1,1])},animate:(e)=>({scale:[1+Math.sin(e*2)*0.03,1+Math.sin(e*2)*0.03,1+Math.sin(e*2)*0.03]})},{id:"orbits",name:"Orbit Paths",explode:[0,-0.85,0],desc:"Each planet follows an elliptical orbit. Closer planets orbit faster — Mercury's year is 88 days.",build:(e)=>{for(let t of[0.72,0.98,1.28,1.56,1.98,2.42,2.8,3.12])e.torus(t,0.008,[0,0,0],n("#155e75"),[Math.PI/2,0,0])}},...[["mercury","Mercury",0.72,0.055,"#a8a29e",1.6,"Smallest planet, closest to the Sun, covered in craters."],["venus","Venus",0.98,0.09,"#f59e0b",1.18,"Hottest planet — thick CO2 atmosphere traps heat like an oven."],["earth","Earth",1.28,0.095,"#2563eb",1,"Our home: liquid-water oceans, oxygen air, and the only known life."],["mars","Mars",1.56,0.075,"#dc2626",0.81,"The red planet, with the tallest volcano in the solar system."],["jupiter","Jupiter",1.98,0.24,"#d97706",0.44,"Largest planet; the Great Red Spot is a storm bigger than Earth."],["saturn","Saturn",2.42,0.2,"#eab308",0.32,"Famous rings of ice and rock chunks, thousands of kilometers wide."],["uranus","Uranus",2.8,0.14,"#22d3ee",0.23,"An ice giant tipped on its side, rolling around the Sun."],["neptune","Neptune",3.12,0.135,"#1d4ed8",0.18,"Farthest planet, with the fastest winds recorded anywhere."]].map(([e,t,r,a,s,o,i],h)=>({id:e,name:t,desc:i,explode:[0,0.45+h*0.09,0],build:(d)=>{if(d.sphere(a,[0,0,0],n(s)),e==="earth")d.sphere(a*0.55,[a*0.75,a*0.4,a*0.55],n("#16a34a")),d.sphere(0.028,[0.22,0.06,0],n("#e2e8f0"));if(e==="saturn")d.torus(a*1.7,a*0.16,[0,0,0],n("#fde68a"),[Math.PI/2.4,0,0.3]);if(e==="jupiter")d.sphere(0.07,[0.14,-0.08,0.18],n("#ef4444"),[1.4,0.7,0.5])},animate:(d)=>{let l=d*o*0.55+h*1.35;return{pos:[Math.cos(l)*r,0,Math.sin(l)*r]}}}))]},{key:"skeleton",label:"Human Skeleton",aliases:["human skeleton","skeleton","bones"],blurb:"The 206-bone frame inside you (simplified).",facts:"An adult skeleton has 206 bones. Bones are living tissue that constantly remodels, protects organs, anchors muscles, and makes blood cells in the marrow.",scale:0.95,parts:[{id:"skull",name:"Skull",explode:[0,1.05,0],desc:"22 fused bones armoring the brain. The jaw is the only moving part.",build:(e)=>{e.sphere(0.3,[0,1.28,0],n("#f5f0e1"),[0.88,1.05,0.95]),e.box(0.34,0.2,0.3,[0,1.02,0.08],n("#ede6d6")),e.sphere(0.075,[-0.11,1.26,0.26],v,[1,1.15,0.5]),e.sphere(0.075,[0.11,1.26,0.26],v,[1,1.15,0.5]),e.cone(0.045,0.12,[0,1.13,0.28],v,[Math.PI,0,0]);for(let t=0;t<6;t++)e.box(0.045,0.09,0.03,[-0.125+t*0.05,0.97,0.22],n("#ffffff"))}},{id:"ribcage",name:"Ribcage",explode:[0,0.35,0.95],desc:"12 pairs of ribs form a cage protecting heart and lungs, flexing with every breath.",build:(e)=>{for(let t=0;t<6;t++){let r=0.82-t*0.13,a=0.34+Math.sin(t/5*Math.PI)*0.1;e.torus(a,0.028,[0,r,0],n("#f5f0e1"),[Math.PI/2,0,0])}e.box(0.09,0.62,0.05,[0,0.52,0.4],n("#ede6d6"))}},{id:"spine",name:"Spine",explode:[0,0.15,-0.95],desc:"33 stacked vertebrae protect the spinal cord and let you bend and twist.",build:(e)=>{for(let t=0;t<9;t++)e.cylinder(0.09,0.09,0.07,[0,0.95-t*0.115,-0.08],n("#ede6d6"),[0,0,0],12)}},{id:"pelvis",name:"Pelvis",explode:[0,-0.55,0.65],desc:"Ring of bone transferring weight from spine to legs; anchors the biggest muscles.",build:(e)=>{e.sphere(0.24,[-0.2,-0.18,0],n("#f5f0e1"),[0.7,1.1,1.1],[0,0,0.5]),e.sphere(0.24,[0.2,-0.18,0],n("#f5f0e1"),[0.7,1.1,1.1],[0,0,-0.5]),e.box(0.2,0.26,0.12,[0,-0.14,-0.1],n("#ede6d6"))}},{id:"arms",name:"Arm Bones",explode:[-1,0.3,0],desc:"Humerus, radius and ulna, plus 27 bones in each hand — built for gripping and throwing.",build:(e)=>{for(let t of[1,-1]){e.strut([t*0.42,0.82,0],[t*0.62,0.34,0.05],0.045,n("#f5f0e1")),e.strut([t*0.62,0.34,0.05],[t*0.7,-0.12,0.1],0.038,n("#ede6d6")),e.strut([t*0.66,0.34,-0.02],[t*0.76,-0.12,0.02],0.034,n("#f5f0e1")),e.sphere(0.09,[t*0.74,-0.22,0.07],n("#f5f0e1"),[0.8,1.3,0.45]);for(let r=0;r<4;r++)e.strut([t*0.74,-0.3,0.02+r*0.035],[t*0.76,-0.44,0.02+r*0.035],0.016,n("#ede6d6"))}}},{id:"legs",name:"Leg Bones",explode:[0.85,-0.75,0],desc:"The femur is the longest, strongest bone in the body. Kneecaps protect the knee joint.",build:(e)=>{for(let t of[1,-1])e.strut([t*0.22,-0.28,0],[t*0.26,-0.92,0.03],0.055,n("#f5f0e1")),e.sphere(0.075,[t*0.26,-0.95,0.08],n("#ede6d6"),[1,1.1,0.6]),e.strut([t*0.26,-0.98,0.02],[t*0.28,-1.52,0],0.045,n("#f5f0e1")),e.strut([t*0.34,-0.98,-0.02],[t*0.36,-1.5,-0.02],0.03,n("#ede6d6")),e.box(0.11,0.05,0.3,[t*0.28,-1.58,0.1],n("#f5f0e1"))}}]},{key:"robot",label:"Robot",aliases:["robot","android","humanoid"],blurb:"A friendly humanoid robot, waist-up friendly.",facts:"Humanoid robots combine motors or actuators at joints, sensors for balance and vision, and a computer coordinating it all. Walking bipedally is famously hard control engineering.",scale:1,parts:[{id:"head",name:"Head & Sensors",explode:[0,1.05,0],desc:"Cameras for eyes, microphones for ears, and the main computer. The visor displays expressions.",build:(e)=>{e.sphere(0.34,[0,1.15,0],n("#e2e8f0"),[0.95,1.05,0.95]),e.box(0.46,0.2,0.1,[0,1.18,0.27],n("#0c4a6e")),e.sphere(0.05,[-0.12,1.2,0.33],A),e.sphere(0.05,[0.12,1.2,0.33],A),e.cylinder(0.02,0.02,0.3,[0.22,1.58,0],b,[0,0,-0.25],8),e.sphere(0.045,[0.26,1.74,0],n("#f472b6")),e.cylinder(0.09,0.09,0.06,[-0.34,1.15,0],n("#64748b"),[0,0,Math.PI/2],12),e.cylinder(0.09,0.09,0.06,[0.34,1.15,0],n("#64748b"),[0,0,Math.PI/2],12)}},{id:"torso",name:"Torso Shell",shell:!0,explode:[0,0.4,0.9],desc:"Armored chest protecting batteries and computers, shaped to move with the arms.",build:(e)=>{e.extrude([[-0.42,0.78],[0.42,0.78],[0.34,0.05],[-0.34,0.05]],0.52,[0,0,0],n("#f1f5f9")),e.box(0.5,0.1,0.54,[0,0.02,0],n("#334155"))}},{id:"core",name:"Power Core",explode:[0,0.35,-0.95],desc:"Battery pack and power distribution — the robot's heart. Everything runs from here.",build:(e)=>{e.cylinder(0.17,0.17,0.1,[0,0.48,0.28],A,[Math.PI/2,0,0],20),e.torus(0.21,0.035,[0,0.48,0.28],b),e.box(0.44,0.5,0.3,[0,0.42,-0.05],n("#1e3a5f"));for(let t=0;t<3;t++)e.box(0.36,0.05,0.02,[0,0.3+t*0.14,0.11],A)},animate:(e)=>({scale:[1+Math.sin(e*3)*0.04,1+Math.sin(e*3)*0.04,1]})},{id:"arms",name:"Arms & Hands",explode:[-1.05,0.35,0],desc:"Shoulder, elbow and wrist motors with gripper fingers. Force sensors keep the grip gentle.",build:(e)=>{for(let t of[1,-1]){e.sphere(0.17,[t*0.52,0.72,0],n("#64748b")),e.strut([t*0.55,0.68,0],[t*0.72,0.28,0.06],0.11,n("#e2e8f0")),e.sphere(0.12,[t*0.73,0.24,0.07],n("#475569")),e.strut([t*0.73,0.2,0.07],[t*0.78,-0.18,0.14],0.095,n("#cbd5e1")),e.sphere(0.11,[t*0.79,-0.28,0.16],n("#334155"),[0.9,1.2,0.6]);for(let r=0;r<3;r++)e.strut([t*0.79,-0.38,0.1+r*0.06],[t*0.8,-0.52,0.1+r*0.06],0.028,b)}}},{id:"legs",name:"Legs & Feet",explode:[0.8,-0.8,0],desc:"Hip, knee and ankle actuators with balance sensors making constant micro-corrections.",build:(e)=>{for(let t of[1,-1])e.strut([t*0.2,-0.05,0],[t*0.24,-0.62,0.03],0.13,n("#e2e8f0")),e.sphere(0.13,[t*0.24,-0.66,0.04],n("#475569")),e.strut([t*0.24,-0.7,0.03],[t*0.26,-1.22,0],0.105,n("#cbd5e1")),e.box(0.2,0.09,0.42,[t*0.26,-1.3,0.1],n("#334155"));e.box(0.52,0.24,0.4,[0,-0.08,0],n("#475569"))}}]},{key:"house",label:"House",aliases:["house","home","cottage"],blurb:"A two-story house with the roof ready to lift off.",facts:"Houses stand on foundations, with load-bearing walls carrying the roof. Insulation, windows and orientation control heating and cooling costs.",scale:1.05,parts:[{id:"roof",name:"Roof",shell:!0,explode:[0,1.15,0],desc:"Pitched roof sheds rain and snow. Shingles overlap like scales to keep water out.",build:(e)=>{e.extrude([[-1.15,0.55],[0,1.35],[1.15,0.55],[0.95,0.55],[0,1.18],[-0.95,0.55]],1.7,[0,0,0],n("#b91c1c")),e.box(0.24,0.55,0.24,[0.62,1.15,-0.3],n("#78716c")),e.box(0.3,0.09,0.3,[0.62,1.45,-0.3],n("#57534e"))}},{id:"walls",name:"Walls",shell:!0,explode:[-1,0.2,0],desc:"Framed walls with insulation inside — structure, weather barrier and thermal blanket in one.",build:(e)=>{e.box(1.9,1.15,1.5,[0,-0.02,0],n("#fde68a")),e.box(1.94,0.1,1.54,[0,0.58,0],n("#f59e0b"))}},{id:"windows-door",name:"Windows & Door",explode:[0,0.1,1.05],desc:"Double-glazed windows let light in while keeping heat where it belongs.",build:(e)=>{e.box(0.42,0.78,0.06,[-0.45,-0.2,0.76],n("#92400e")),e.sphere(0.04,[-0.3,-0.2,0.81],n("#facc15"));for(let[t,r]of[[0.45,0.05],[-0.55,0.28],[0.55,0.32]])e.box(0.42,0.42,0.05,[t,r,0.76],n("#7dd3fc")),e.box(0.46,0.05,0.06,[t,r,0.77],n("#ffffff")),e.box(0.05,0.46,0.06,[t,r,0.77],n("#ffffff"));e.box(0.42,0.42,0.05,[0.96,0.1,0],n("#7dd3fc"))}},{id:"foundation",name:"Foundation",explode:[0,-0.95,0],desc:"Concrete base spreading the house's weight into the ground and keeping floors dry.",build:(e)=>{e.box(2.05,0.24,1.65,[0,-0.72,0],n("#9ca3af")),e.box(0.7,0.1,0.45,[-0.45,-0.62,0.95],n("#d1d5db"))}},{id:"interior",name:"Interior",explode:[1.05,0.45,0.4],desc:"Living space inside: sofa, table, lamp — the part that makes a house a home.",build:(e)=>{e.box(0.95,0.34,0.42,[0.25,-0.38,0.25],n("#0e7490")),e.box(0.95,0.4,0.14,[0.25,-0.18,0.05],n("#155e75")),e.box(0.6,0.07,0.4,[0.25,-0.42,0.62],n("#92400e")),e.cylinder(0.03,0.03,0.62,[-0.62,-0.28,0.45],b,[0,0,0],8),e.cone(0.17,0.24,[-0.62,0.12,0.45],n("#fde68a")),e.box(0.75,0.45,0.05,[0.3,0.05,-0.68],v),e.box(0.68,0.38,0.02,[0.3,0.05,-0.65],n("#38bdf8"))}}]},{key:"guitar",label:"Guitar",aliases:["guitar"],blurb:"An acoustic guitar with strings and sound hole.",facts:"Plucked strings vibrate; the hollow body amplifies them. Shortening a string with frets raises pitch. The soundboard is the main loudspeaker.",scale:1.1,parts:[{id:"body",name:"Body",shell:!0,explode:[0,-0.85,0],desc:"Hollow wooden box that amplifies string vibration into audible sound.",build:(e)=>{let t=[];for(let r=0;r<=28;r++){let a=r/28*Math.PI*2,s=1-0.28*Math.exp(-Math.pow((Math.sin(a)-0.25)*2.4,2));t.push([Math.cos(a)*0.52*s*(Math.sin(a)>0?0.82:1),Math.sin(a)*0.68-0.35])}e.extrude(t,0.3,[0,0,0],n("#b45309")),e.cylinder(0.17,0.17,0.04,[0,-0.05,0.16],n("#1c0a00"),[Math.PI/2,0,0],20),e.torus(0.2,0.022,[0,-0.05,0.17],n("#f59e0b"))}},{id:"neck",name:"Neck & Frets",explode:[0,1,0],desc:"Frets divide the string into exact lengths — each fret raises the note by one semitone.",build:(e)=>{e.box(0.17,1.15,0.09,[0,0.75,0.1],n("#713f12"));for(let t=0;t<9;t++)e.box(0.18,0.018,0.02,[0,0.32+t*0.11,0.155],b);e.box(0.22,0.34,0.09,[0,1.48,0.08],n("#451a03"),[0,0,0.06]);for(let t=0;t<3;t++)e.sphere(0.035,[-0.14,1.38+t*0.11,0.08],n("#e2e8f0")),e.sphere(0.035,[0.14,1.38+t*0.11,0.08],n("#e2e8f0"))}},{id:"strings",name:"Strings",explode:[0.8,0.35,0.55],desc:"Six strings tuned E-A-D-G-B-E. Thicker strings vibrate slower and sound lower.",build:(e)=>{for(let t=0;t<6;t++){let r=-0.0625+t*0.025;e.box(0.008,1.95,0.008,[r,0.42,0.19],n("#f8fafc"))}}},{id:"bridge",name:"Bridge",explode:[-0.8,-0.45,0.6],desc:"Anchors the strings and transfers their vibration into the soundboard.",build:(e)=>{e.box(0.42,0.09,0.06,[0,-0.55,0.17],n("#451a03"));for(let t=0;t<6;t++)e.sphere(0.02,[-0.0625+t*0.025,-0.55,0.21],n("#ffffff"))}}]},{key:"treasure-chest",label:"Treasure Chest",aliases:["treasure chest","chest","treasure"],blurb:"A pirate chest overflowing with gold.",facts:"Real sea chests protected valuables from water and theft with iron bands and padlocks. The curved lid sheds water and adds storage room.",scale:1.1,parts:[{id:"lid",name:"Curved Lid",shell:!0,explode:[0,1,0],desc:"Domed lid sheds water and gives extra room for treasure piled high.",build:(e)=>{let t=[];for(let r=0;r<=14;r++){let a=r/14*Math.PI;t.push([Math.cos(a)*0.55,Math.sin(a)*0.42])}t.push([-0.55,0]),e.extrude(t,1.35,[0,0.18,0],n("#92400e"),[0,Math.PI/2,0]);for(let r of[-0.45,0,0.45])e.torus(0.56,0.035,[0,0.18,r],n("#374151"),[0,0,0],Math.PI)}},{id:"base",name:"Chest Body",shell:!0,explode:[0,-0.8,0],desc:"Thick wooden planks bound with iron bands to resist prying and seawater.",build:(e)=>{e.box(1.4,0.62,1.05,[0,-0.15,0],n("#78350f"));for(let t=0;t<3;t++)e.box(1.42,0.035,1.07,[0,-0.36+t*0.21,0],n("#451a03"));for(let t of[-0.48,0,0.48])e.box(0.11,0.64,1.08,[t,-0.15,0],n("#374151"));e.box(1.44,0.09,1.09,[0,0.18,0],n("#374151"))}},{id:"lock",name:"Padlock",explode:[0,0.25,1],desc:"Heavy iron lock — the difference between treasure and someone else's treasure.",build:(e)=>{e.box(0.26,0.3,0.1,[0,0.02,0.58],n("#f59e0b")),e.torus(0.11,0.03,[0,0.22,0.58],b,[0,0,0],Math.PI),e.cylinder(0.045,0.045,0.05,[0,0.05,0.64],v,[Math.PI/2,0,0],12)}},{id:"gold",name:"Gold & Gems",explode:[0.85,0.55,0.4],desc:"Coins, gems and a goblet. Gold never rusts — one reason it became money.",build:(e)=>{e.sphere(0.52,[0,0.22,0],n("#facc15"),[1.25,0.42,0.9]);for(let t=0;t<14;t++){let r=Math.sin(t*2.7)*0.5,a=Math.cos(t*1.9)*0.34;e.cylinder(0.075,0.075,0.025,[r,0.42+t%3*0.03,a],n("#fde047"),[0.4*Math.sin(t),0,0.4*Math.cos(t)],14)}e.sphere(0.09,[-0.35,0.48,0.2],n("#ef4444"),[1,1.3,1]),e.sphere(0.08,[0.3,0.5,-0.15],n("#22c55e"),[1,1.3,1]),e.sphere(0.075,[0.05,0.54,0.28],n("#3b82f6"),[1,1.3,1]),e.lathe([[0.02,0],[0.11,0.02],[0.04,0.1],[0.13,0.24],[0.15,0.34]],[0.48,0.34,0.25],n("#f59e0b"))}}]},{key:"soccer-ball",label:"Soccer Ball",aliases:["soccer ball","football","ball"],blurb:"A classic black-and-white soccer ball.",facts:"The classic pattern has 12 black pentagons and 20 white hexagons. Modern balls are thermally bonded panels over an inflatable bladder; pressure affects bounce and flight.",scale:1.2,parts:[{id:"upper-shell",name:"Upper Panels",shell:!0,explode:[0,0.85,0],desc:"Synthetic leather panels stitched or bonded into a sphere that stays round under kicks.",build:(e)=>{let t=[];for(let a=0;a<=10;a++){let s=a/10*(Math.PI/2);t.push([Math.cos(s)*0.58,Math.sin(s)*0.58])}e.lathe(t,[0,0,0],n("#f8fafc"));let r=[[0,0.56,0.1],[0.45,0.32,0.22],[-0.45,0.32,0.22],[0.2,0.3,-0.48],[-0.25,0.42,-0.36]];for(let a of r)e.sphere(0.17,a,v,[1,0.55,1])}},{id:"lower-shell",name:"Lower Panels",shell:!0,explode:[0,-0.85,0],desc:"Black pentagons interrupt the white hexagons so players can judge spin in flight.",build:(e)=>{let t=[];for(let a=0;a<=10;a++){let s=a/10*(Math.PI/2);t.push([Math.cos(s)*0.58,-Math.sin(s)*0.58])}e.lathe(t,[0,0,0],n("#f1f5f9"));let r=[[0.3,-0.45,0.28],[-0.35,-0.4,0.3],[0,-0.56,-0.12],[0.48,-0.28,-0.2],[-0.48,-0.26,-0.22]];for(let a of r)e.sphere(0.17,a,v,[1,0.55,1])}},{id:"bladder",name:"Inner Bladder",explode:[0.95,0,0],desc:"Rubber air bladder that holds pressure — the spring that makes the ball bounce.",build:(e)=>e.sphere(0.48,[0,0,0],n("#f97316"))},{id:"valve",name:"Valve",explode:[-0.9,0.45,0.4],desc:"Self-sealing valve where the pump needle goes in to inflate the ball.",build:(e)=>{e.cylinder(0.05,0.07,0.14,[0,0,0],v,[0,0,0.6],12),e.sphere(0.045,[0.04,0.07,0],n("#ef4444"))}}]},{key:"sailboat",label:"Sailboat",aliases:["sailboat","sail boat","yacht","boat"],blurb:"A sloop-rigged sailboat.",facts:"Sails work like wings, generating lift that pulls the boat forward — even partly into the wind. The keel's weight and shape stop the boat tipping and sliding sideways.",scale:1,parts:[{id:"hull",name:"Hull",shell:!0,explode:[0,-0.85,0],desc:"Streamlined hull that slips through water. Shape balances speed, stability and cargo room.",build:(e)=>{e.extrude([[-1.35,0.18],[-1.05,-0.32],[0.75,-0.38],[1.3,0.05],[1.42,0.22]],0.62,[0,0,0],n("#0369a1")),e.box(2.5,0.07,0.66,[0,0.2,0],n("#e2e8f0")),e.box(0.85,0.22,0.5,[0.45,0.33,0],n("#f1f5f9")),e.box(0.8,0.1,0.52,[0.45,0.36,0],R)}},{id:"mainsail",name:"Mainsail",explode:[0.75,0.75,0],desc:"The big wing behind the mast. Trimming its angle controls speed and heel.",build:(e)=>{e.extrude([[0.06,0.45],[0.06,2.05],[1.15,0.5]],0.03,[0,0,0],n("#f8fafc")),e.extrude([[0.12,0.7],[0.12,1.7],[0.85,0.72]],0.035,[0,0,0],n("#38bdf8"))}},{id:"jib",name:"Jib Sail",explode:[-0.85,0.8,0],desc:"Front sail that funnels wind onto the mainsail, boosting its power.",build:(e)=>e.extrude([[-0.08,0.45],[-0.08,1.95],[-1.25,0.32]],0.03,[0,0,0],n("#fef3c7"))},{id:"mast-rigging",name:"Mast & Rigging",explode:[0,1.15,0.55],desc:"Mast and steel cables carry enormous sail loads down into the hull.",build:(e)=>{e.cylinder(0.035,0.045,1.95,[0,1.2,0],n("#94a3b8"),[0,0,0],10),e.cylinder(0.03,0.03,1.25,[0.58,0.48,0],n("#94a3b8"),[0,0,Math.PI/2],8),e.tube([[0,2.12,0],[-1.3,0.3,0]],0.012,b),e.tube([[0,2.12,0],[1.35,0.3,0]],0.012,b),e.tube([[0,2,0],[0,0.35,0.55]],0.012,b),e.tube([[0,2,0],[0,0.35,-0.55]],0.012,b),e.extrude([[0,2.18],[0.34,2.1],[0,2.02]],0.02,[0,0,0],n("#ef4444"))}},{id:"keel-rudder",name:"Keel & Rudder",explode:[0.45,-1.15,0.5],desc:"Weighted keel keeps the boat upright; the rudder steers it.",build:(e)=>{e.extrude([[-0.35,-0.35],[0.35,-0.35],[0.22,-1.05],[-0.22,-1.05]],0.09,[0,0,0],n("#334155")),e.sphere(0.16,[0,-1.08,0],n("#1e293b"),[1.8,0.6,0.7]),e.extrude([[1.15,-0.1],[1.38,-0.15],[1.34,-0.85],[1.16,-0.8]],0.06,[0,0,0],n("#475569"))}}]},{key:"drivetrain",label:"Gearbox & Drivetrain",aliases:["drivetrain","gearbox","transmission","gears","gear"],blurb:"Meshing gears trading speed for torque.",facts:"Gears trade speed for torque: a small gear driving a big one multiplies turning force but slows output. Transmissions stack several ratios so engines stay in their power band.",scale:1.1,parts:[{id:"input-gear",name:"Input Gear",explode:[-0.95,0.55,0],desc:"Driven by the engine. Small gear = high speed, low torque at this shaft.",build:(e)=>{e.gear(0.34,14,0.16,[0,0,0],n("#f59e0b")),e.cylinder(0.09,0.09,0.5,[0,0,0],b,[Math.PI/2,0,0],12)},animate:(e)=>({pos:[-0.55,0.28,0],rot:[0,0,-e*2.4]})},{id:"output-gear",name:"Output Gear",explode:[0.75,-0.5,0],desc:"Bigger gear turns slower but with multiplied torque — how cars climb hills.",build:(e)=>{e.gear(0.52,20,0.18,[0,0,0],n("#38bdf8")),e.cylinder(0.11,0.11,0.55,[0,0,0],b,[Math.PI/2,0,0],12);for(let t=0;t<5;t++){let r=t/5*Math.PI*2;e.sphere(0.07,[Math.cos(r)*0.3,Math.sin(r)*0.3,0.1],v)}},animate:(e)=>({pos:[0.32,-0.32,0],rot:[0,0,e*2.4*0.6538461538461539+0.16]})},{id:"idler-gear",name:"Idler Gear",explode:[0.85,0.8,0.4],desc:"Bridges gears and can reverse direction without changing the ratio.",build:(e)=>{e.gear(0.26,12,0.14,[0,0,0],n("#a78bfa")),e.cylinder(0.07,0.07,0.42,[0,0,0],b,[Math.PI/2,0,0],10)},animate:(e)=>({pos:[0.62,0.52,0],rot:[0,0,e*3.1]})},{id:"clutch",name:"Clutch Pack",explode:[-1.05,-0.45,0.5],desc:"Friction plates that connect or disconnect engine from gearbox so gears can shift.",build:(e)=>{for(let t=0;t<4;t++)e.cylinder(0.3,0.3,0.045,[-1.05,0.28,-0.18+t*0.11],t%2?n("#b45309"):b,[Math.PI/2,0,0],20);e.cylinder(0.07,0.07,0.7,[-1.05,0.28,0],b,[Math.PI/2,0,0],10)}},{id:"driveshaft",name:"Driveshaft & Differential",explode:[0.35,-1.05,0.45],desc:"Carries power to the wheels; the differential lets left and right wheels turn at different speeds in corners.",build:(e)=>{e.cylinder(0.065,0.065,1.5,[0.95,-0.32,0],b,[0,0,Math.PI/2],12),e.sphere(0.24,[1.78,-0.32,0],n("#475569"),[1,1,1.25]),e.cylinder(0.05,0.05,1.15,[1.78,-0.32,0],b,[Math.PI/2,0,0],10),e.gear(0.17,10,0.08,[1.78,-0.32,0.22],n("#f59e0b"),[Math.PI/2,0,0]),e.gear(0.17,10,0.08,[1.78,-0.32,-0.22],n("#f59e0b"),[Math.PI/2,0,0])}},{id:"housing",name:"Gearbox Housing",shell:!0,explode:[0,0.25,-1.05],desc:"Sealed case holding oil that lubricates and cools the gears.",build:(e)=>{let t=n("#155e75");e.box(2.3,0.07,0.07,[0,0.95,0.42],t),e.box(2.3,0.07,0.07,[0,-0.95,0.42],t),e.box(0.07,1.95,0.07,[-1.15,0,0.42],t),e.box(0.07,1.95,0.07,[1.15,0,0.42],t),e.box(2.3,0.07,0.07,[0,0.95,-0.42],t),e.box(2.3,0.07,0.07,[0,-0.95,-0.42],t),e.box(0.07,1.95,0.07,[-1.15,0,-0.42],t),e.box(0.07,1.95,0.07,[1.15,0,-0.42],t)}}]});var ze=new Map(D.map((e)=>[e.key,e])),oe=new Map;function Re(e,t){let r=`${e}:${t.id}`,a=oe.get(r);if(a)return a;let s=new E;t.build(s);let o=s.build();return oe.set(r,o),o}function H(e){let t=` ${e.toLowerCase()} `,r=null,a=0;for(let s of D)for(let o of s.aliases)if(t.includes(o)&&o.length>a)r=s,a=o.length;return r}var Fe=/\b(give me|create|spawn|generate|build|show me|make me|bring up|put up|i want|get me|summon|materialize)\b/;function ie(e){return e.replace(/^\s*(hey|hi|ok|okay)?\s*jarvis[\s,.:!]*/i,"").trim()}function Ge(e){let t=ie(e),r=` ${t.toLowerCase().replace(/[.!?]+$/g,"")} `;if(/\b(help|what can you do|commands)\b/.test(r))return{type:"help"};if(/\b(stop talking|be quiet|mute)\b/.test(r))return{type:"mute",muted:!0};if(/\b(unmute|you can talk|speak up)\b/.test(r))return{type:"mute",muted:!1};if(/\b(turn|switch) (the )?camera off\b/.test(r))return{type:"camera",on:!1};if(/\b(turn|switch) (the )?camera on\b/.test(r))return{type:"camera",on:!0};if(/\b(analyze|analyse|scan|identify) (this|that|the) (real )?(object|thing)\b/.test(r)||/\b(reverse engineer|take apart) (this|that) (real )?(object|thing)\b/.test(r)||/\bwhat is (this|that) (object|thing)\b/.test(r)||/\bcapture (and )?(analyze|analyse|scan)\b/.test(r))return{type:"capture-analyze"};if(/\b(four[-\s]?stroke|how (does|do) (an? )?(engine|motor) work)\b/.test(r))return{type:"four-stroke"};if(/\b(activate|open|enter|start) engineering( mode)?\b/.test(r))return{type:"engineering",on:!0};if(/\b(exit|close|leave|deactivate) engineering( mode)?\b/.test(r))return{type:"engineering",on:!1};if(/\b(reverse engineer|take (it|this|that) apart|separate (all )?(the )?(components|parts)|explode|show me the (individual )?(parts|components)|disassemble)\b/.test(r))return{type:"reverse-engineer"};if(/\b(put (it|everything|this) back together|reassemble|rebuild it)\b/.test(r))return{type:"reassemble"};if(/\b(blood flow|show (me )?(how )?blood)\b/.test(r))return{type:"blood-flow"};if(/\b(wireframe)\b/.test(r))return{type:"material",mode:"wireframe"};if(/\b(cross[-\s]?section|cut (it )?open|slice)\b/.test(r))return{type:"material",mode:"cross-section"};if(/\b(make it |go )?transparent\b/.test(r)||/\bsee through\b/.test(r))return{type:"material",mode:"transparent"};if(/\b(remove|hide) (the )?(outer )?(shell|body panels|panels|skin|cover)\b/.test(r)||/\bshow me the inside\b/.test(r))return{type:"material",mode:"hide-shell"};if(/\b(solid|normal view|show the shell)\b/.test(r))return{type:"material",mode:"solid"};if(/\b(clear|empty) (the )?(workspace|everything|all)\b/.test(r))return{type:"clear"};if(/\b(delete|remove|destroy|get rid of) (it|this|that|the object)?\b/.test(r)&&!H(r))return{type:"delete"};if(/\bduplicate\b|\bcopy (it|this)\b|\banother one\b/.test(r))return{type:"duplicate"};if(/\bsave (it|this|to (my )?library)\b/.test(r))return{type:"save-library"};if(/\b(show|open) (my )?(saved )?(library|models|objects)\b/.test(r))return{type:"show-library"};if(/\b(bigger|larger|grow|enlarge|scale up|zoom in)\b/.test(r))return{type:"scale",factor:1.35};if(/\b(smaller|shrink|scale down|zoom out)\b/.test(r))return{type:"scale",factor:0.74};if(/\brotate\b|\bspin (it|this)\b|\bturn (it|this) around\b/.test(r))return{type:"rotate",radians:Math.PI/2};let a=r.match(/\bmove (it|this|that)? ?(to the )?(left|right|up|down)\b/);if(a){let i=a[3];return{type:"move",dx:i==="left"?-0.9:i==="right"?0.9:0,dy:i==="up"?0.7:i==="down"?-0.7:0}}let s=H(r);if(s&&(Fe.test(r)||r.trim().split(/\s+/).length<=4))return{type:"spawn",modelKey:s.key};let o=r.match(/\b(?:give me|create|spawn|generate|build|make me|get me|i want|summon)\s+(?:a|an|the|some)?\s*([a-z][a-z\s-]{1,40}?)\s*$/);if(o?.[1]){let i=o[1].trim().replace(/\s+/g," ");if(i.length>=2&&!/^(bigger|smaller|it|this|that)$/.test(i))return{type:"unknown-object",request:i}}return{type:"question",text:t}}var O=(e,t)=>Math.hypot(e.x-t.x,e.y-t.y);function F(e,t,r){let a=e[0],s=e[t],o=e[r];if(!a||!s||!o)return!1;return O(a,s)>O(a,o)*1.12}function Ee(e){if(!e||e.length<21)return null;let t=e.map((k)=>({x:1-k.x,y:k.y,z:k.z})),r=t[0],a=t[9];if(!r||!a)return null;let s=Math.max(0.02,O(r,a)),o=[F(t,4,2),F(t,8,6),F(t,12,10),F(t,16,14),F(t,20,18)],[,i,h,d,l]=o,c=[i,h,d,l].filter((k)=>!k).length,u=o.filter(Boolean).length,p=t[4],f=t[8],w=(p&&f?O(p,f):1)<s*0.42,g="other";if(w&&c<=2)g="pinch";else if(i&&!h&&!d&&!l)g="point";else if(c>=3)g="fist";else if(u>=4)g="open";let m=[0,5,9,13,17],x=0,M=0;for(let k of m){let z=t[k];if(z)x+=z.x,M+=z.y}return x/=m.length,M/=m.length,{kind:g,palm:{x,y:M},pinchPoint:{x:((p?.x??x)+(f?.x??x))/2,y:((p?.y??M)+(f?.y??M))/2},fingertip:{x:f?.x??x,y:f?.y??M},wristAngle:Math.atan2(a.y-r.y,a.x-r.x),size:s,extended:o}}class le{alpha;x=null;y=null;constructor(e=0.45){this.alpha=e}next(e,t){if(this.x===null||this.y===null)this.x=e,this.y=t;else this.x+=(e-this.x)*this.alpha,this.y+=(t-this.y)*this.alpha;return{x:this.x,y:this.y}}reset(){this.x=null,this.y=null}}function Be(e,t){let r=e-t;while(r>Math.PI)r-=Math.PI*2;while(r<-Math.PI)r+=Math.PI*2;return r}window.JARVIS_CORE={...X,...J,...Z,...Q};})();
+</script>
+<script>
+(function () {
+"use strict";
+var C = window.JARVIS_CORE;
+var MODELS = C.MODELS, MODEL_MAP = C.MODEL_MAP;
+var $ = function (id) { return document.getElementById(id); };
+var stage = $("stage"), video = $("cam"), glCanvas = $("gl"), handCanvas = $("hands");
+var labelsEl = $("labels");
+var MEDIAPIPE_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240";
+var NO_SPIN = { "solar-system": 1, city: 1, house: 1, sailboat: 1 };
+
+var embedded = false;
+try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
+function policyAllows(feature) {
+  try {
+    var pp = document.permissionsPolicy || document.featurePolicy;
+    return pp && pp.allowsFeature ? pp.allowsFeature(feature) : null;
+  } catch (e) { return null; }
+}
+
+var S = {
+  camera: "idle", // idle|starting|live|preview|denied|none|busy|error
+  camFailure: null, camPermission: "unknown", stream: null,
+  tracking: "off", // off|loading|live|unavailable
+  handsVisible: 0, handsData: { hands: [], landmarks: [], at: 0 },
+  voiceMode: "off", listening: false, micError: "", muted: false, sounds: true,
+  engineering: false, bloodFlow: false,
+  instances: [], selectedId: null, hoveredId: null, selectedPart: null,
+  transcript: [], sessionLibrary: [],
+  quality: "auto", pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+  fps: 0, panelOpacity: 0.78, started: false,
+};
+var nextId = 1;
+var renderer = null;
+var loopStart = performance.now();
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (ch) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  });
+}
+var toastTimer = 0;
+function toast(msg) {
+  var el = $("toast"); el.textContent = msg; el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.classList.remove("on"); }, 3400);
+}
+
+/* ---------- sound + speech ---------- */
+var audioCtx = null;
+function blip(freq, dur) {
+  if (!S.sounds) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = "sine"; osc.frequency.value = freq || 880;
+    gain.gain.setValueAtTime(0.045, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + (dur || 0.09));
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + (dur || 0.09));
+  } catch (e) { /* decoration only */ }
+}
+function speak(text) {
+  if (S.muted || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    var utter = new SpeechSynthesisUtterance(text);
+    var voices = window.speechSynthesis.getVoices();
+    var voice = null, i;
+    for (i = 0; i < voices.length; i++)
+      if (/en[-_]GB/i.test(voices[i].lang) && /male|daniel|george/i.test(voices[i].name)) { voice = voices[i]; break; }
+    if (!voice) for (i = 0; i < voices.length; i++)
+      if (/en[-_]GB/i.test(voices[i].lang)) { voice = voices[i]; break; }
+    if (!voice) for (i = 0; i < voices.length; i++)
+      if (/^en/i.test(voices[i].lang)) { voice = voices[i]; break; }
+    if (voice) utter.voice = voice;
+    utter.rate = 1.03; utter.pitch = 0.82;
+    window.speechSynthesis.speak(utter);
+  } catch (e) { /* transcript still shows it */ }
+}
+function say(text) {
+  S.transcript.push({ id: nextId++, who: "jarvis", text: text });
+  if (S.transcript.length > 40) S.transcript = S.transcript.slice(-40);
+  renderTranscript(); speak(text);
+}
+function hear(text) {
+  S.transcript.push({ id: nextId++, who: "you", text: text });
+  if (S.transcript.length > 40) S.transcript = S.transcript.slice(-40);
+  renderTranscript();
+}
+
+/* ---------- panels (drag / resize / minimize / close) ---------- */
+function defaultPanels() {
+  var w = window.innerWidth, h = window.innerHeight, small = w < 760;
+  return {
+    system:  { x: 12, y: 58, w: 258, h: 360, open: !small, min: false },
+    objects: { x: Math.max(12, w - 296), y: 58, w: 284, h: 400, open: !small, min: false },
+    jarvis:  { x: Math.max(12, w - 296), y: Math.max(120, h - 480), w: 284, h: 320, open: !small, min: false },
+  };
+}
+var panels = defaultPanels();
+var PANEL_TITLES = { system: "SYSTEM", objects: "OBJECTS", jarvis: "J.A.R.V.I.S." };
+function panelEl(id) { return $("panel-" + id); }
+function applyPanel(id) {
+  var p = panels[id], el = panelEl(id);
+  el.style.left = p.x + "px"; el.style.top = p.y + "px";
+  el.style.width = p.w + "px";
+  el.style.height = p.min ? "auto" : p.h + "px";
+  el.style.background = "rgba(3,16,32," + S.panelOpacity + ")";
+  el.classList.toggle("closed", !p.open);
+  el.classList.toggle("min", !!p.min);
+  var dock = $("dock" + id.charAt(0).toUpperCase() + id.slice(1));
+  if (dock) dock.classList.toggle("active", p.open && !p.min);
+}
+function applyAllPanels() { ["system", "objects", "jarvis"].forEach(applyPanel); }
+function buildPanelShell(id) {
+  var el = panelEl(id);
+  el.innerHTML =
+    '<header data-panel-header="' + id + '"><span class="pdot"></span><h2>' + PANEL_TITLES[id] + "</h2>" +
+    '<button type="button" class="icon-btn" data-act="min" aria-label="Minimize or expand ' + PANEL_TITLES[id] + ' panel">–</button>' +
+    '<button type="button" class="icon-btn" data-act="close" aria-label="Close ' + PANEL_TITLES[id] + ' panel">×</button></header>' +
+    '<div class="body" id="body-' + id + '"></div>' +
+    '<div class="resize" data-resize="' + id + '" role="button" aria-label="Resize ' + PANEL_TITLES[id] + ' panel">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20 L20 6 M12 20 L20 12 M18 20 L20 18" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></div>';
+  var header = el.querySelector("header");
+  header.addEventListener("pointerdown", function (e) {
+    if (e.target.closest("button")) return;
+    e.preventDefault(); header.setPointerCapture(e.pointerId);
+    var p = panels[id], sx = e.clientX, sy = e.clientY, ox = p.x, oy = p.y;
+    function move(ev) {
+      p.x = Math.max(-p.w + 90, Math.min(window.innerWidth - 70, ox + ev.clientX - sx));
+      p.y = Math.max(44, Math.min(window.innerHeight - 60, oy + ev.clientY - sy));
+      applyPanel(id);
+    }
+    function up() {
+      header.removeEventListener("pointermove", move);
+      header.removeEventListener("pointerup", up);
+      header.removeEventListener("pointercancel", up);
+    }
+    header.addEventListener("pointermove", move);
+    header.addEventListener("pointerup", up);
+    header.addEventListener("pointercancel", up);
+  });
+  el.querySelector('[data-act="min"]').addEventListener("click", function () {
+    panels[id].min = !panels[id].min; applyPanel(id);
+  });
+  el.querySelector('[data-act="close"]').addEventListener("click", function () {
+    panels[id].open = false; applyPanel(id);
+  });
+  var rz = el.querySelector(".resize");
+  rz.addEventListener("pointerdown", function (e) {
+    e.preventDefault(); rz.setPointerCapture(e.pointerId);
+    var p = panels[id], sx = e.clientX, sy = e.clientY, ow = p.w, oh = p.h;
+    function move(ev) {
+      p.w = Math.max(215, Math.min(540, ow + ev.clientX - sx));
+      p.h = Math.max(150, Math.min(window.innerHeight - 90, oh + ev.clientY - sy));
+      applyPanel(id);
+    }
+    function up() {
+      rz.removeEventListener("pointermove", move);
+      rz.removeEventListener("pointerup", up);
+      rz.removeEventListener("pointercancel", up);
+    }
+    rz.addEventListener("pointermove", move);
+    rz.addEventListener("pointerup", up);
+    rz.addEventListener("pointercancel", up);
+  });
+}
+["system", "objects", "jarvis"].forEach(buildPanelShell);
+[["dockSystem", "system"], ["dockObjects", "objects"], ["dockJarvis", "jarvis"]].forEach(function (pair) {
+  $(pair[0]).addEventListener("click", function () {
+    var p = panels[pair[1]];
+    if (p.open && !p.min) p.min = true; else { p.open = true; p.min = false; }
+    applyPanel(pair[1]); blip(760, 0.05);
+  });
+});
+
+/* ---------- HUD chips ---------- */
+function setChip(id, value, cls) {
+  var el = $(id);
+  el.querySelector(".v").textContent = value;
+  el.className = el.className.replace(/\b(ok|warn|bad)\b/g, "").trim() + (cls ? " " + cls : "");
+}
+function updateHud() {
+  var camMap = {
+    live: ["LIVE", "ok"], starting: ["starting…", "warn"], preview: ["preview", "warn"],
+    denied: ["blocked", "bad"], none: ["no camera", "bad"], busy: ["busy", "bad"],
+    error: ["error", "bad"], idle: ["off", ""],
+  };
+  var cm = camMap[S.camera] || ["off", ""];
+  setChip("chipCam", cm[0], cm[1]);
+  if (S.tracking === "live")
+    setChip("chipHands", S.handsVisible ? S.handsVisible + " hand" + (S.handsVisible > 1 ? "s" : "") : "tracking", "ok");
+  else if (S.tracking === "loading") setChip("chipHands", "loading…", "warn");
+  else if (S.tracking === "unavailable") setChip("chipHands", "unavailable", "bad");
+  else setChip("chipHands", "—", "");
+  setChip("chipVoice",
+    S.voiceMode === "wake" ? (S.listening ? "listening" : "wake on") :
+    S.voiceMode === "ptt" ? "listening" : "off",
+    S.voiceMode !== "off" ? "ok" : "");
+  setChip("chipFps", S.fps ? String(S.fps) : "—", S.fps >= 28 ? "ok" : S.fps ? "warn" : "");
+  setChip("chipMode", S.engineering ? "Engineering" : S.camera === "live" ? "Camera AR" :
+    S.camera === "preview" ? "Preview" : "Standby", S.engineering ? "warn" : "");
+  $("camToggle").textContent = S.camera === "live" ? "Cam Off" : "Camera";
+  $("camToggle").classList.toggle("active", S.camera === "live");
+  $("wakeBtn").classList.toggle("active", S.voiceMode === "wake");
+  $("pttBtn").classList.toggle("listening", S.voiceMode === "ptt" && S.listening);
+  $("muteBtn").textContent = S.muted ? "🔇" : "🔊";
+  $("arcIcon").classList.toggle("listening", S.listening);
+  var vs = $("voiceState");
+  if (S.micError) { vs.textContent = S.micError; vs.classList.add("on"); }
+  else if (S.voiceMode === "ptt") { vs.textContent = "● Listening — speak now"; vs.classList.add("on"); }
+  else if (S.voiceMode === "wake") { vs.textContent = "● Say “Hey JARVIS…”"; vs.classList.add("on"); }
+  else vs.classList.remove("on");
+  stage.classList.toggle("cam-live", S.camera === "live");
+}
+
+/* ---------- system panel ---------- */
+function statusRow(k, v) {
+  return '<div class="row"><span class="k">' + k + '</span><span class="v">' + esc(v) + "</span></div>";
+}
+function renderSystem() {
+  var camText = { live: "Live — mirrored feed", starting: "Starting…", preview: "Preview (no camera)",
+    denied: "Blocked / denied", none: "No camera found", busy: "In use by another app",
+    error: "Error", idle: "Off" }[S.camera];
+  var trackText = { live: "MediaPipe live" + (S.handsVisible ? " · " + S.handsVisible + " hand(s)" : ""),
+    loading: "Loading model…", unavailable: "Unavailable (feed unaffected)", off: "Off" }[S.tracking];
+  var diag = S.camFailure
+    ? '<div class="sec">Camera diagnostics</div><p class="note mono" style="font-size:12.5px">' +
+      esc(S.camFailure.name + ": " + S.camFailure.message) +
+      S.camFailure.attempts.map(function (a) {
+        return "<br>" + esc(a.label) + " → " + esc(a.errorName);
+      }).join("") + "</p>"
+    : "";
+  $("body-system").innerHTML =
+    statusRow("Camera", camText) +
+    statusRow("Permission", S.camPermission) +
+    statusRow("Hand tracking", trackText) +
+    statusRow("Voice", S.voiceMode === "off" ? "Off" : S.voiceMode === "wake" ? "Wake word" : "Push to talk") +
+    statusRow("3D renderer", renderer && renderer.supported ? "WebGL live" : "WebGL unavailable") +
+    '<div class="row"><span class="k">Performance</span><span class="v" id="perfVal">' + (S.fps ? S.fps + " FPS" : "measuring...") + " - " + S.pixelRatio.toFixed(2) + "x res</span></div>" +
+    statusRow("Objects", S.instances.length + " in workspace") +
+    statusRow("Page", embedded ? "Embedded in app" : "Own Chrome tab") +
+    diag +
+    '<div class="sec">Quality</div>' +
+    '<select id="qualitySel" aria-label="Render quality" style="width:100%">' +
+    ["auto", "high", "balanced", "performance"].map(function (q) {
+      return '<option value="' + q + '"' + (S.quality === q ? " selected" : "") + ">" +
+        { auto: "Auto (adaptive)", high: "High", balanced: "Balanced", performance: "Performance" }[q] + "</option>";
+    }).join("") + "</select>" +
+    '<div class="sec">Panel transparency</div>' +
+    '<input type="range" id="opacityRange" min="0.35" max="0.95" step="0.05" value="' + S.panelOpacity +
+    '" aria-label="Panel transparency" />' +
+    '<div class="btn-grid">' +
+    '<button type="button" class="pbtn" id="soundBtn">Sounds: ' + (S.sounds ? "on" : "off") + "</button>" +
+    '<button type="button" class="pbtn" id="layoutBtn">Reset layout</button>' +
+    '<button type="button" class="pbtn wide" id="engBtn">' +
+    (S.engineering ? "Exit engineering mode" : "Activate engineering mode") + "</button></div>" +
+    '<div class="sec">Gestures</div>' +
+    '<p class="note"><b>Closed fist</b> near an object grabs it — move to carry, open hand to release.<br>' +
+    "<b>Two fists / pinches</b> apart = bigger, together = smaller, twist = rotate.<br>" +
+    "<b>Wrist roll</b> while holding rotates. <b>Point</b> highlights. <b>Pinch</b> a panel header to drag it.<br>" +
+    "Mouse/touch: drag to move, Shift-drag to rotate, scroll / two-finger pinch to resize.</p>" +
+    '<div class="sec">Honest limits</div>' +
+    '<p class="note">Standalone page: no AI backend, no saved library — answers come from built-in ' +
+    "object knowledge, and layout/library last this session. A webcam has no depth sensor, so " +
+    "holograms are anchored to your view with hand parallax, not locked to the room.</p>";
+  $("qualitySel").addEventListener("change", function (e) { S.quality = e.target.value; });
+  $("opacityRange").addEventListener("input", function (e) {
+    S.panelOpacity = parseFloat(e.target.value); applyAllPanels();
+  });
+  $("soundBtn").addEventListener("click", function () { S.sounds = !S.sounds; renderSystem(); });
+  $("layoutBtn").addEventListener("click", function () {
+    panels = defaultPanels(); applyAllPanels(); toast("Workspace layout reset.");
+  });
+  $("engBtn").addEventListener("click", function () { setEngineering(!S.engineering); });
+}
+
+/* ---------- instances ---------- */
+function getSelected() {
+  for (var i = 0; i < S.instances.length; i++)
+    if (S.instances[i].id === S.selectedId) return S.instances[i];
+  return null;
+}
+function selectInstance(id) {
+  S.selectedId = id; S.selectedPart = null;
+  rebuildLabels(); renderObjects();
+}
+function spawnModel(key, opts) {
+  opts = opts || {};
+  var model = MODEL_MAP.get(key);
+  if (!model) return null;
+  var count = S.instances.length;
+  var aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  var fit = Math.max(0.55, Math.min(1, aspect));
+  var offsets = [0, -1.55, 1.55, -0.8, 0.8, 0];
+  var spread = aspect < 0.8 ? 0.32 : Math.max(0.45, Math.min(1, aspect));
+  var inst = {
+    id: nextId++, modelKey: key, label: model.label,
+    pos: [offsets[count % offsets.length] * spread,
+          0.05 + (count % 2) * 0.35, -6],
+    rotX: key === "solar-system" ? 0.42 : 0.08, rotY: -0.35,
+    scale: model.scale * fit, explode: 0, explodeTarget: opts.explode ? 1 : 0,
+    wireframe: false, transparent: false, hideShell: false, cross: false,
+    spin: !NO_SPIN[key], bornAt: performance.now(),
+    hiddenParts: {}, isolatedPart: null,
+  };
+  S.instances.push(inst);
+  selectInstance(inst.id);
+  renderSystem();
+  blip(660, 0.12); setTimeout(function () { blip(990, 0.1); }, 90);
+  updateHud();
+  return inst;
+}
+function screenPosOf(inst) {
+  if (!renderer) return null;
+  var p = renderer.project(inst.pos);
+  return p ? { x: p.x, y: p.y } : null;
+}
+function nearestInstance(sx, sy, maxDist) {
+  var best = null, bestDist = maxDist;
+  S.instances.forEach(function (inst) {
+    var p = screenPosOf(inst);
+    if (!p) return;
+    var d = Math.hypot(p.x - sx, p.y - sy);
+    if (d < bestDist) { bestDist = d; best = inst; }
+  });
+  return best;
+}
+
+/* ---------- projected labels ---------- */
+var nameLabel = document.createElement("div");
+nameLabel.className = "obj-label";
+labelsEl.appendChild(nameLabel);
+var partLabelEls = {};
+function rebuildLabels() {
+  Object.keys(partLabelEls).forEach(function (k) { partLabelEls[k].remove(); });
+  partLabelEls = {};
+  var sel = getSelected();
+  if (!sel) { nameLabel.style.opacity = "0"; return; }
+  var model = MODEL_MAP.get(sel.modelKey);
+  nameLabel.textContent = model.label;
+  model.parts.forEach(function (part) {
+    var el = document.createElement("button");
+    el.type = "button"; el.className = "part-label"; el.textContent = part.name;
+    el.setAttribute("aria-label", "Inspect " + part.name);
+    el.addEventListener("click", function () { inspectPart(part.id); });
+    labelsEl.appendChild(el);
+    partLabelEls[part.id] = el;
+  });
+}
+function inspectPart(partId) {
+  S.selectedPart = partId;
+  var sel = getSelected();
+  if (sel) sel.isolatedPart = partId;
+  Object.keys(partLabelEls).forEach(function (k) {
+    partLabelEls[k].classList.toggle("sel", k === partId);
+  });
+  renderObjects();
+  var model = sel && MODEL_MAP.get(sel.modelKey);
+  var part = model && model.parts.filter(function (p) { return p.id === partId; })[0];
+  if (part) say(part.name + ". " + part.desc);
+}
+
+/* ---------- objects panel ---------- */
+function renderObjects() {
+  var sel = getSelected();
+  var model = sel && MODEL_MAP.get(sel.modelKey);
+  var html = '<div class="sec" style="margin-top:0">Spawn a hologram</div><div class="model-grid">';
+  MODELS.forEach(function (m) {
+    html += '<button type="button" class="model-btn" data-spawn="' + m.key + '">' + esc(m.label) +
+      "<small>" + m.parts.length + " components</small></button>";
+  });
+  html += "</div>";
+  if (S.sessionLibrary.length) {
+    html += '<div class="sec">Session library</div><div class="quick">' +
+      S.sessionLibrary.map(function (key) {
+        var m = MODEL_MAP.get(key);
+        return m ? '<button type="button" data-spawn="' + key + '">' + esc(m.label) + "</button>" : "";
+      }).join("") + "</div>";
+  }
+  if (sel && model) {
+    html += '<div class="sec">Selected: ' + esc(model.label) + "</div>" +
+      '<p class="note">' + esc(model.blurb) + "</p>" +
+      '<div class="btn-grid" style="margin-top:8px">' +
+      '<button type="button" class="pbtn wide" id="explodeBtn">' +
+      (sel.explodeTarget > 0 ? "Put it back together" : "🔧 Reverse engineer") + "</button>" +
+      '<button type="button" class="pbtn" data-cmd="make it bigger">Bigger</button>' +
+      '<button type="button" class="pbtn" data-cmd="make it smaller">Smaller</button>' +
+      '<button type="button" class="pbtn" data-cmd="rotate it">Rotate</button>' +
+      '<button type="button" class="pbtn" data-cmd="duplicate this">Duplicate</button>' +
+      '<button type="button" class="pbtn" data-cmd="wireframe">Wireframe</button>' +
+      '<button type="button" class="pbtn" data-cmd="make it transparent">Transparent</button>' +
+      '<button type="button" class="pbtn" data-cmd="cross-section">Cross-section</button>' +
+      '<button type="button" class="pbtn" data-cmd="hide the shell">Hide shell</button>' +
+      '<button type="button" class="pbtn" data-cmd="solid view">Solid view</button>' +
+      '<button type="button" class="pbtn" data-cmd="delete this">Delete</button></div>';
+    if (sel.explodeTarget > 0 || S.engineering) {
+      html += '<div class="sec">Components — tap to inspect</div>';
+      model.parts.forEach(function (part) {
+        var hidden = !!sel.hiddenParts[part.id];
+        var isolated = sel.isolatedPart === part.id;
+        html += '<div class="part-row' + (S.selectedPart === part.id ? " sel" : "") + '">' +
+          '<button type="button" class="pname" data-part="' + part.id + '">' + esc(part.name) +
+          (part.shell ? ' <span style="color:#67e8f9;font-size:11px">SHELL</span>' : "") + "</button>" +
+          '<button type="button" class="mini' + (isolated ? " active" : "") + '" data-isolate="' + part.id + '">SOLO</button>' +
+          '<button type="button" class="mini' + (hidden ? " active" : "") + '" data-hide="' + part.id + '">' +
+          (hidden ? "SHOW" : "HIDE") + "</button></div>";
+      });
+      var sp = S.selectedPart &&
+        model.parts.filter(function (p) { return p.id === S.selectedPart; })[0];
+      if (sp) {
+        html += '<div class="inspector"><h3>' + esc(sp.name) + "</h3><p>" + esc(sp.desc) + "</p></div>";
+      } else {
+        html += '<p class="note" style="margin-top:6px">Tap a component label on the hologram, or a name above, to inspect it.</p>';
+      }
+    }
+    if (S.instances.length > 1) {
+      html += '<div class="sec">In workspace</div><div class="quick">' +
+        S.instances.map(function (inst) {
+          return '<button type="button" data-select="' + inst.id + '"' +
+            (inst.id === S.selectedId ? ' style="background:rgba(34,211,238,.85);color:#04222e"' : "") +
+            ">" + esc(inst.label) + "</button>";
+        }).join("") + "</div>";
+    }
+  } else {
+    html += '<p class="note" style="margin-top:10px">Nothing selected. Spawn a model above, or say ' +
+      "<b>“Hey JARVIS, give me a heart.”</b></p>";
+  }
+  $("body-objects").innerHTML = html;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-spawn]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var m = MODEL_MAP.get(btn.getAttribute("data-spawn"));
+      spawnModel(btn.getAttribute("data-spawn"));
+      if (m) say(m.label + ", projected. " + m.blurb);
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-cmd]"), function (btn) {
+    btn.addEventListener("click", function () { handleUserText(btn.getAttribute("data-cmd")); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-part]"), function (btn) {
+    btn.addEventListener("click", function () { inspectPart(btn.getAttribute("data-part")); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-isolate]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var s = getSelected(); if (!s) return;
+      var pid = btn.getAttribute("data-isolate");
+      s.isolatedPart = s.isolatedPart === pid ? null : pid;
+      renderObjects();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-hide]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var s = getSelected(); if (!s) return;
+      var pid = btn.getAttribute("data-hide");
+      if (s.hiddenParts[pid]) delete s.hiddenParts[pid]; else s.hiddenParts[pid] = true;
+      renderObjects();
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-select]"), function (btn) {
+    btn.addEventListener("click", function () {
+      selectInstance(parseInt(btn.getAttribute("data-select"), 10));
+    });
+  });
+  var eb = $("explodeBtn");
+  if (eb) eb.addEventListener("click", function () {
+    handleUserText(sel.explodeTarget > 0 ? "put it back together" : "reverse engineer this");
+  });
+}
+
+/* ---------- JARVIS panel ---------- */
+function renderTranscript() {
+  var body = $("body-jarvis");
+  if (!body) return;
+  var quick = ["Give me an apple", "Give me a Lamborghini", "Spawn a human heart",
+    "Reverse engineer this", "Show me a four-stroke engine", "Activate engineering mode",
+    "Make it bigger", "What can you do?"];
+  body.innerHTML =
+    '<div id="transcript">' +
+    S.transcript.map(function (m) {
+      return '<div class="msg ' + m.who + '"><span class="who">' +
+        (m.who === "you" ? "YOU" : "J.A.R.V.I.S.") + "</span>" + esc(m.text) + "</div>";
+    }).join("") + "</div>" +
+    '<div class="sec">Try saying</div><div class="quick">' +
+    quick.map(function (q) {
+      return '<button type="button" data-quick="' + esc(q) + '">' + esc(q) + "</button>";
+    }).join("") + "</div>" +
+    '<p class="note" style="margin-top:10px">Built-in object knowledge only in this standalone ' +
+    "page — no AI backend. Commands, models, gestures and reverse engineering all run on-device.</p>";
+  Array.prototype.forEach.call(body.querySelectorAll("[data-quick]"), function (btn) {
+    btn.addEventListener("click", function () { handleUserText(btn.getAttribute("data-quick")); });
+  });
+  body.scrollTop = body.scrollHeight;
+}
+
+/* ---------- commands ---------- */
+function setEngineering(on) {
+  S.engineering = on;
+  if (on) {
+    panels.objects.open = true; panels.objects.min = false; applyPanel("objects");
+    var sel = getSelected();
+    if (sel) {
+      sel.explodeTarget = 1; sel.spin = false;
+      sel.pos = [sel.pos[0] * 0.3, Math.min(sel.pos[1], 0.15), sel.pos[2]];
+      sel.scale = Math.min(sel.scale, 0.82);
+    }
+    say("Engineering mode active. " + (sel
+      ? "The " + sel.label + " is separated into labeled components — tap any part to inspect it, solo it, or hide it."
+      : "Spawn a model and I will separate it into labeled components."));
+  } else {
+    say("Engineering mode off. Back to the main workspace.");
+  }
+  renderObjects(); renderSystem(); updateHud();
+}
+function answerQuestion(text) {
+  var t = text.toLowerCase();
+  var sel = getSelected();
+  var model = sel && MODEL_MAP.get(sel.modelKey);
+  var part = model && S.selectedPart &&
+    model.parts.filter(function (p) { return p.id === S.selectedPart; })[0];
+  if (/\b(your name|who are you)\b/.test(t))
+    return "J.A.R.V.I.S. — Just A Rather Very Intelligent System, at your service. This standalone edition runs entirely on your Chromebook.";
+  if (/\b(time|clock)\b/.test(t))
+    return "It is " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ".";
+  if (/\b(date|day is it)\b/.test(t))
+    return "Today is " + new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + ".";
+  if (!model)
+    return "I answer from built-in object knowledge in this standalone page, sir. Spawn something first — an apple, a heart, an engine — then ask me what it is made of or how it works.";
+  if (part && /\b(this part|component|it do|does it)\b/.test(t))
+    return part.name + ": " + part.desc;
+  if (/\b(made of|material|inside|internal|structure|chambers|parts|components)\b/.test(t))
+    return model.label + " components: " + model.parts.map(function (p) { return p.name; }).join(", ") +
+      ". Say “reverse engineer this” and I will separate and label every one. " + model.facts;
+  if (/\b(how does|how do|work|function|why)\b/.test(t))
+    return model.facts;
+  if (/\b(what is|what's|tell me about|describe)\b/.test(t))
+    return model.label + ". " + model.blurb + " " + model.facts;
+  return model.facts + " Ask me about its components, or say “reverse engineer this” to take it apart.";
+}
+function executeCommand(cmd, rawText) {
+  var sel = getSelected();
+  switch (cmd.type) {
+    case "help":
+      say("At your service. Say “give me” plus any of my " + MODELS.length + " models — apple, Lamborghini, " +
+        "human heart, four-stroke engine, airplane, city, solar system, skeleton, spaceship and more. " +
+        "Then: “reverse engineer this”, “make it bigger”, “rotate it”, “duplicate this”, “wireframe”, " +
+        "“cross-section”, “activate engineering mode”, or ask what the selected object is made of. " +
+        "Grab holograms with a closed fist; two hands resize.");
+      break;
+    case "mute":
+      S.muted = cmd.muted;
+      if (cmd.muted && "speechSynthesis" in window) window.speechSynthesis.cancel();
+      say(cmd.muted ? "Muted, sir. Replies will appear in my panel." : "Voice restored.");
+      updateHud();
+      break;
+    case "camera":
+      if (cmd.on) startCamera(); else stopCamera();
+      break;
+    case "capture-analyze":
+      say("Honest answer, sir: this standalone page has no AI vision backend, so I cannot identify a " +
+        "real object from the camera or invent its hidden internals. Name the closest thing — “give me an " +
+        "engine”, “give me a car” — and I will project that model exploded, with every component labeled. " +
+        "Or reverse engineer a hologram already in the workspace.");
+      break;
+    case "four-stroke": {
+      var eng = null;
+      S.instances.forEach(function (i) { if (i.modelKey === "engine") eng = i; });
+      if (!eng) eng = spawnModel("engine");
+      else selectInstance(eng.id);
+      if (eng) { eng.hideShell = true; eng.spin = false; }
+      setEngineeringSilent();
+      say("Four-stroke cycle running: intake, compression, power, exhaust — two crankshaft revolutions " +
+        "per cycle, and only the power stroke pushes. Watch the pistons and the stroke banner up top.");
+      renderObjects();
+      break;
+    }
+    case "engineering":
+      setEngineering(cmd.on);
+      break;
+    case "reverse-engineer":
+      if (!sel) { say("Nothing to take apart yet, sir. Spawn a model first — try “give me an apple.”"); break; }
+      sel.explodeTarget = 1; sel.spin = false;
+      sel.pos = [sel.pos[0] * 0.3, Math.min(sel.pos[1], 0.15), sel.pos[2]];
+      sel.scale = Math.min(sel.scale, 0.82);
+      var m1 = MODEL_MAP.get(sel.modelKey);
+      say("Reverse engineering the " + sel.label + ". " + m1.parts.length +
+        " components separated and labeled: " + m1.parts.map(function (p) { return p.name; }).join(", ") +
+        ". Tap any label to inspect that part. These are the modeled components of an educational " +
+        "hologram — a credible breakdown, not manufacturing CAD.");
+      renderObjects();
+      break;
+    case "reassemble":
+      if (!sel) { say("Nothing to reassemble, sir."); break; }
+      sel.explodeTarget = 0; sel.isolatedPart = null; S.selectedPart = null;
+      say(sel.label + " reassembled.");
+      renderObjects();
+      break;
+    case "blood-flow": {
+      var heart = null;
+      S.instances.forEach(function (i) { if (i.modelKey === "heart") heart = i; });
+      if (!heart) heart = spawnModel("heart");
+      else selectInstance(heart.id);
+      S.bloodFlow = true;
+      say("Blood flow shown: red is oxygen-rich blood leaving for the body, blue is oxygen-poor blood " +
+        "returning and heading to the lungs. The valves keep it all moving one way — that snap is the heartbeat sound.");
+      break;
+    }
+    case "material":
+      if (!sel) { say("Spawn an object first, sir, then I can change how it renders."); break; }
+      if (cmd.mode === "wireframe") { sel.wireframe = true; sel.transparent = false; say("Wireframe view."); }
+      else if (cmd.mode === "transparent") { sel.transparent = true; sel.wireframe = false; say("Transparent view — internal components visible."); }
+      else if (cmd.mode === "cross-section") { sel.cross = true; say("Cross-section cut applied to the " + sel.label + "."); }
+      else if (cmd.mode === "hide-shell") { sel.hideShell = true; say("Outer shell removed. Internal components exposed."); }
+      else { sel.wireframe = false; sel.transparent = false; sel.cross = false; sel.hideShell = false; say("Solid view restored."); }
+      renderObjects();
+      break;
+    case "clear":
+      S.instances = []; S.selectedId = null; S.selectedPart = null; S.bloodFlow = false;
+      rebuildLabels(); renderObjects(); renderSystem(); updateHud();
+      say("Workspace cleared.");
+      break;
+    case "delete":
+      if (!sel) { say("Nothing selected to delete, sir."); break; }
+      S.instances = S.instances.filter(function (i) { return i.id !== sel.id; });
+      S.selectedId = S.instances.length ? S.instances[S.instances.length - 1].id : null;
+      S.selectedPart = null;
+      rebuildLabels(); renderObjects(); renderSystem(); updateHud();
+      say(sel.label + " removed.");
+      break;
+    case "duplicate":
+      if (!sel) { say("Spawn something first, then I can duplicate it."); break; }
+      var copy = spawnModel(sel.modelKey);
+      if (copy) {
+        copy.pos = [sel.pos[0] + 1.1, sel.pos[1] + 0.25, sel.pos[2]];
+        copy.scale = sel.scale; copy.rotY = sel.rotY;
+        say("Duplicated. Each copy moves independently — grab either one.");
+      }
+      break;
+    case "save-library":
+      if (!sel) { say("Spawn an object first, then save it."); break; }
+      if (S.sessionLibrary.indexOf(sel.modelKey) < 0) S.sessionLibrary.push(sel.modelKey);
+      renderObjects();
+      say(sel.label + " saved to your session library. Honest note: this standalone page has no " +
+        "backend storage, so the library lasts until you close the tab.");
+      break;
+    case "show-library":
+      panels.objects.open = true; panels.objects.min = false; applyPanel("objects");
+      say(S.sessionLibrary.length
+        ? "Session library: " + S.sessionLibrary.map(function (k) { return MODEL_MAP.get(k).label; }).join(", ") + ". Tap one in the Objects panel to respawn it."
+        : "Your session library is empty. Spawn something and say “save this”, or pick from the " + MODELS.length + " models in the Objects panel.");
+      break;
+    case "scale":
+      if (!sel) { say("Spawn an object first, sir."); break; }
+      sel.scale = Math.max(0.18, Math.min(4.2, sel.scale * cmd.factor));
+      say(cmd.factor > 1 ? "Enlarged." : "Reduced.");
+      break;
+    case "rotate":
+      if (!sel) { say("Spawn an object first, sir."); break; }
+      sel.spin = false; sel.rotY += cmd.radians;
+      say("Rotated.");
+      break;
+    case "move":
+      if (!sel) { say("Spawn an object first, sir."); break; }
+      sel.pos = [sel.pos[0] + cmd.dx, sel.pos[1] + cmd.dy, sel.pos[2]];
+      say("Moved.");
+      break;
+    case "spawn": {
+      var inst = spawnModel(cmd.modelKey);
+      var m2 = MODEL_MAP.get(cmd.modelKey);
+      if (inst && m2) say(m2.label + ", projected in front of you. " + m2.blurb +
+        " Grab it with a closed fist, or say “reverse engineer this.”");
+      break;
+    }
+    case "unknown-object":
+      say("I don't have a “" + cmd.request + "” in my library, sir, and this standalone page can't " +
+        "generate new models or queue them — no backend. I do have " + MODELS.length + " component-built " +
+        "models: " + MODELS.map(function (m) { return m.label; }).join(", ") + ". Pick one and it appears instantly.");
+      break;
+    case "question":
+      say(answerQuestion(cmd.text));
+      break;
+    default:
+      say("I didn't catch a command there, sir. Try “give me an apple” or “what can you do?”");
+  }
+}
+function setEngineeringSilent() {
+  S.engineering = true;
+  panels.objects.open = true; panels.objects.min = false; applyPanel("objects");
+  updateHud(); renderSystem();
+}
+function handleUserText(raw) {
+  var text = (raw || "").trim();
+  if (!text) return;
+  hear(text);
+  executeCommand(C.parseCommand(text), text);
+  updateHud();
+}
+
+/* ---------- camera: feed FIRST, tracking behind it, failures isolated ---------- */
+function errInfo(err) {
+  if (err && err.name) return { name: err.name, message: err.message || String(err) };
+  return { name: "UnknownError", message: String(err) };
+}
+function refreshPermission() {
+  if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve(null);
+  return navigator.permissions.query({ name: "camera" }).then(function (st) {
+    S.camPermission = st.state;
+    st.onchange = function () { S.camPermission = st.state; renderSystem(); };
+    return st;
+  }).catch(function () { S.camPermission = "unknown"; return null; });
+}
+function showCameraError() {
+  var f = S.camFailure || { name: "UnknownError", message: "Camera did not start.", attempts: [] };
+  var policy = policyAllows("camera");
+  var title, body, steps;
+  if (f.name === "NotAllowedError" || f.name === "SecurityError") {
+    title = "Camera permission blocked";
+    if (embedded || policy === false) {
+      body = "Chrome refused the camera before showing an Allow prompt. That happens when this page " +
+        "is embedded inside another app that hasn't granted camera access to the frame — there is no " +
+        "address bar in here to allow it from, and no setting inside this page can override that.";
+      steps = [
+        "Open this page's link directly in a Chrome tab (copy-paste the link, like Vice Harbor).",
+        "Tap Start JARVIS there — Chrome shows a real Allow prompt you control.",
+        "If it still refuses in its own tab, your school may block camera by policy; check whether Google Meet camera works.",
+        "Preview mode below keeps every hologram, gesture fallback and command working without the feed.",
+      ];
+    } else {
+      body = "Chrome blocked the camera for this tab. Since this page runs in its own Chrome tab, " +
+        "you can allow it yourself:";
+      steps = [
+        "Click the camera / tune icon at the left of Chrome's address bar.",
+        "Set Camera to Allow for this site, then tap Try again below.",
+        "If there's no Allow option, your school may block camera by policy — check whether Google Meet camera works.",
+        "Preview mode below keeps everything else working without the feed.",
+      ];
+    }
+  } else if (f.name === "NotFoundError" || f.name === "OverconstrainedError") {
+    title = "No camera found";
+    body = "Chrome couldn't find a usable camera on this device.";
+    steps = ["Check the Chromebook camera isn't covered or disabled.",
+      "Close other apps that might hold the camera, then tap Try again.",
+      "Preview mode works fully with mouse, touch and voice."];
+  } else if (f.name === "NotReadableError") {
+    title = "Camera is busy";
+    body = "Another app or tab is using the camera right now.";
+    steps = ["Close Meet / Zoom / other camera tabs.",
+      "Tap Try again below.",
+      "Preview mode works fully without the feed."];
+  } else {
+    title = "Camera couldn't start";
+    body = "Something stopped the camera from starting. The exact error is in the diagnostics below.";
+    steps = ["Tap Try again below.",
+      "If it keeps failing, reload the tab and allow camera when Chrome asks.",
+      "Preview mode works fully without the feed."];
+  }
+  $("errTitle").textContent = title;
+  $("errBody").textContent = body;
+  $("errSteps").innerHTML = steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("");
+  $("errDiag").innerHTML =
+    "<b>Exact error:</b> " + esc(f.name) + " — " + esc(f.message) + "<br>" +
+    "<b>Permission state:</b> " + esc(S.camPermission) + " · " +
+    "<b>Embedded:</b> " + (embedded ? "yes (inside another app)" : "no (own tab)") + " · " +
+    "<b>Permissions-Policy camera:</b> " + (policy === null ? "unknown" : policy ? "allowed" : "BLOCKED") + " · " +
+    "<b>Secure context:</b> " + (window.isSecureContext ? "yes" : "NO") +
+    (f.attempts && f.attempts.length
+      ? "<br><b>Attempts:</b> " + f.attempts.map(function (a) {
+          return esc(a.label) + " → " + esc(a.errorName);
+        }).join(" · ")
+      : "");
+  $("startOverlay").classList.add("hidden");
+  $("errorOverlay").classList.remove("hidden");
+}
+function startCamera() {
+  S.camera = "starting"; updateHud(); renderSystem();
+  $("startBtn").disabled = true;
+  $("startBtn").textContent = "Starting camera…";
+  refreshPermission();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    S.camFailure = {
+      name: "NotSupportedError",
+      message: window.isSecureContext
+        ? "navigator.mediaDevices.getUserMedia is unavailable in this view."
+        : "Camera access requires a secure (https) context, and this view is not one.",
+      attempts: [],
+    };
+    S.camera = "error";
+    $("startBtn").disabled = false; $("startBtn").textContent = "▶ Start JARVIS";
+    showCameraError(); updateHud(); renderSystem();
+    return Promise.resolve(false);
+  }
+  // Simplest constraints first, video only — mic is requested separately by
+  // voice, never bundled. Permission denials stop the ladder immediately.
+  var ladder = [
+    { label: "video: true", constraints: { video: true, audio: false } },
+    { label: "facingMode: user", constraints: { video: { facingMode: "user" }, audio: false } },
+    { label: "1280×720 ideal", constraints: { video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false } },
+  ];
+  var attempts = [];
+  var last = { name: "UnknownError", message: "Camera did not start." };
+  function tryRung(i) {
+    if (i >= ladder.length) return Promise.resolve(null);
+    return navigator.mediaDevices.getUserMedia(ladder[i].constraints).then(function (stream) {
+      return stream;
+    }).catch(function (err) {
+      last = errInfo(err);
+      attempts.push({ label: ladder[i].label, errorName: last.name, errorMessage: last.message });
+      if (last.name === "NotAllowedError" || last.name === "SecurityError") return null;
+      return tryRung(i + 1);
+    });
+  }
+  return tryRung(0).then(function (stream) {
+    return refreshPermission().then(function () { return stream; });
+  }).then(function (stream) {
+    $("startBtn").disabled = false; $("startBtn").textContent = "▶ Start JARVIS";
+    if (!stream) {
+      S.camFailure = { name: last.name, message: last.message, attempts: attempts };
+      S.camera = (last.name === "NotAllowedError" || last.name === "SecurityError") ? "denied"
+        : (last.name === "NotFoundError" || last.name === "OverconstrainedError") ? "none"
+        : last.name === "NotReadableError" ? "busy" : "error";
+      showCameraError(); updateHud(); renderSystem();
+      return false;
+    }
+    S.camFailure = null;
+    S.stream = stream;
+    video.srcObject = stream;
+    var played = video.play();
+    if (played && played.catch) played.catch(function () { /* muted autoplay usually starts */ });
+    // Feed is live NOW. Tracking loads behind it and can never blank it.
+    S.camera = "live"; S.started = true;
+    $("startOverlay").classList.add("hidden");
+    $("errorOverlay").classList.add("hidden");
+    blip(740, 0.12);
+    toast("Camera live. Hold up a hand — closed fist grabs a hologram.");
+    var track = stream.getVideoTracks()[0];
+    if (track && track.getSettings && (track.getSettings().width || 0) < 1280 && track.applyConstraints) {
+      track.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 } }).catch(function () {});
+    }
+    loadTracking();
+    updateHud(); renderSystem();
+    return true;
+  });
+}
+function stopCamera() {
+  if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
+  S.stream = null; video.srcObject = null;
+  S.handsData = { hands: [], landmarks: [], at: 0 };
+  S.handsVisible = 0;
+  S.camera = "preview";
+  toast("Camera off — preview mode. Holograms and commands still work.");
+  updateHud(); renderSystem();
+}
+function enterPreview() {
+  S.camera = "preview"; S.started = true;
+  $("startOverlay").classList.add("hidden");
+  $("errorOverlay").classList.add("hidden");
+  toast("Preview mode — mouse, touch and voice control the holograms.");
+  updateHud(); renderSystem();
+}
+
+/* ---------- MediaPipe hand tracking (background load) ---------- */
+var handsModel = null;
+var smoothers = [new C.Smoother(), new C.Smoother()];
+function loadTracking() {
+  if (S.tracking === "live" || S.tracking === "loading") return;
+  S.tracking = "loading"; updateHud(); renderSystem();
+  function ready() {
+    if (!window.Hands) throw new Error("Hands constructor missing");
+    var hands = new window.Hands({
+      locateFile: function (file) { return MEDIAPIPE_BASE + "/" + file; },
+    });
+    hands.setOptions({
+      maxNumHands: 2, modelComplexity: 1,
+      minDetectionConfidence: 0.55, minTrackingConfidence: 0.5,
+    });
+    hands.onResults(function (results) {
+      var landmarks = results.multiHandLandmarks || [];
+      var classified = [];
+      landmarks.slice(0, 2).forEach(function (lm, i) {
+        var hand = C.classifyHand(lm);
+        if (!hand) return;
+        hand.palm = smoothers[i].next(hand.palm.x, hand.palm.y);
+        classified.push(hand);
+      });
+      if (!landmarks.length) smoothers.forEach(function (s) { s.reset(); });
+      S.handsData = { hands: classified, landmarks: landmarks, at: performance.now() };
+      if (S.handsVisible !== classified.length) {
+        S.handsVisible = classified.length; updateHud();
+      }
+      processGestures(classified);
+    });
+    handsModel = hands;
+    S.tracking = "live"; updateHud(); renderSystem();
+  }
+  if (window.Hands) {
+    try { ready(); } catch (e) { S.tracking = "unavailable"; updateHud(); renderSystem(); }
+    return;
+  }
+  var script = document.createElement("script");
+  script.src = MEDIAPIPE_BASE + "/hands.js";
+  script.async = true;
+  var timer = setTimeout(function () {
+    S.tracking = "unavailable"; updateHud(); renderSystem();
+    toast("Hand tracking didn't load — camera feed is unaffected. Mouse/touch still work.");
+  }, 15000);
+  script.onload = function () {
+    clearTimeout(timer);
+    try { ready(); }
+    catch (e) { S.tracking = "unavailable"; updateHud(); renderSystem(); }
+  };
+  script.onerror = function () {
+    clearTimeout(timer);
+    S.tracking = "unavailable"; updateHud(); renderSystem();
+    toast("Hand tracking failed to load — camera feed is unaffected. Mouse/touch still work.");
+  };
+  document.head.appendChild(script);
+}
+
+/* ---------- gestures ---------- */
+var G = { grabbed: {}, twoHand: null, panelDrag: null, prevKinds: [], prevWrist: [] };
+function processGestures(hands) {
+  if (!renderer) return;
+  var W = renderer.width, H = renderer.height;
+  function toPx(p) { return { x: p.x * W, y: p.y * H }; }
+  if (hands.length) {
+    var cx = 0, cy = 0;
+    hands.forEach(function (h) { cx += h.palm.x; cy += h.palm.y; });
+    renderer.parallax = [(cx / hands.length - 0.5) * 0.35, (0.5 - cy / hands.length) * 0.22, 0];
+  }
+  var engaged = [];
+  hands.forEach(function (h, i) {
+    if (h.kind === "fist" || h.kind === "pinch") engaged.push({ h: h, i: i });
+  });
+  if (engaged.length === 2) {
+    var targetId = (G.grabbed[engaged[0].i] || {}).instanceId ||
+      (G.grabbed[engaged[1].i] || {}).instanceId || S.selectedId;
+    var target = null;
+    S.instances.forEach(function (inst) { if (inst.id === targetId) target = inst; });
+    var a = toPx(engaged[0].h.palm), b = toPx(engaged[1].h.palm);
+    var dist = Math.max(30, Math.hypot(b.x - a.x, b.y - a.y));
+    var angle = Math.atan2(b.y - a.y, b.x - a.x);
+    if (target) {
+      if (!G.twoHand || G.twoHand.instanceId !== target.id) {
+        G.twoHand = { instanceId: target.id, startDist: dist, startScale: target.scale,
+          startAngle: angle, startRotY: target.rotY };
+        if (S.selectedId !== target.id) selectInstance(target.id);
+        target.spin = false; blip(980, 0.06);
+      } else {
+        target.scale = Math.max(0.18, Math.min(4.2, G.twoHand.startScale * (dist / G.twoHand.startDist)));
+        target.rotY = G.twoHand.startRotY - C.angleDelta(angle, G.twoHand.startAngle);
+      }
+    }
+  } else {
+    G.twoHand = null;
+  }
+  hands.forEach(function (hand, i) {
+    var prev = G.prevKinds[i] || "other";
+    var palmPx = toPx(hand.palm), pinchPx = toPx(hand.pinchPoint);
+    if (hand.kind === "point") {
+      var tip = toPx(hand.fingertip);
+      var nearP = nearestInstance(tip.x, tip.y, 260);
+      S.hoveredId = nearP ? nearP.id : null;
+    }
+    var grabStart = (hand.kind === "fist" && prev !== "fist") ||
+      (hand.kind === "pinch" && prev !== "pinch");
+    if (grabStart && !G.twoHand) {
+      var panelGrabbed = false;
+      if (hand.kind === "pinch") {
+        var el = document.elementFromPoint(pinchPx.x, pinchPx.y);
+        var header = el && el.closest ? el.closest("[data-panel-header]") : null;
+        var pid = header && header.getAttribute("data-panel-header");
+        if (pid && panels[pid]) {
+          G.panelDrag = { panel: pid, offsetX: pinchPx.x - panels[pid].x, offsetY: pinchPx.y - panels[pid].y };
+          panels[pid].open = true; panels[pid].min = false; applyPanel(pid);
+          panelGrabbed = true; blip(980, 0.06);
+        }
+      }
+      if (!panelGrabbed) {
+        var near = nearestInstance(palmPx.x, palmPx.y, 300);
+        if (near) {
+          var hw = renderer.unproject(palmPx.x, palmPx.y, near.pos[2]);
+          G.grabbed[i] = { instanceId: near.id, offset: [near.pos[0] - hw[0], near.pos[1] - hw[1]] };
+          if (S.selectedId !== near.id) selectInstance(near.id);
+          near.spin = false; blip(880, 0.07);
+        }
+      }
+    }
+    if (G.panelDrag && hand.kind === "pinch") {
+      var p = panels[G.panelDrag.panel];
+      p.x = Math.max(-p.w + 90, Math.min(W - 70, pinchPx.x - G.panelDrag.offsetX));
+      p.y = Math.max(44, Math.min(H - 60, pinchPx.y - G.panelDrag.offsetY));
+      applyPanel(G.panelDrag.panel);
+    }
+    if (hand.kind !== "pinch") G.panelDrag = null;
+    var grab = G.grabbed[i];
+    if (grab && (hand.kind === "fist" || hand.kind === "pinch") && !G.twoHand) {
+      var inst = null;
+      S.instances.forEach(function (x) { if (x.id === grab.instanceId) inst = x; });
+      if (inst) {
+        var hw2 = renderer.unproject(palmPx.x, palmPx.y, inst.pos[2]);
+        inst.pos = [hw2[0] + grab.offset[0], hw2[1] + grab.offset[1], inst.pos[2]];
+        var prevWrist = G.prevWrist[i];
+        if (prevWrist !== undefined) {
+          var delta = C.angleDelta(hand.wristAngle, prevWrist);
+          if (Math.abs(delta) < 0.25) inst.rotY -= delta * 0.7;
+        }
+      }
+    }
+    if (grab && hand.kind !== "fist" && hand.kind !== "pinch") {
+      delete G.grabbed[i]; blip(620, 0.06);
+    }
+    G.prevKinds[i] = hand.kind;
+    G.prevWrist[i] = hand.wristAngle;
+  });
+  if (!hands.length) {
+    G.grabbed = {}; G.twoHand = null; G.panelDrag = null; G.prevKinds = [];
+    S.hoveredId = null;
+    if (renderer) renderer.parallax = [0, 0, 0];
+  }
+}
+
+/* ---------- voice: wake word + push-to-talk + TTS ---------- */
+var recognizer = null, awaitingCommand = false;
+function stopVoice() {
+  S.voiceMode = "off"; S.listening = false; awaitingCommand = false;
+  if (recognizer) { try { recognizer.stop(); } catch (e) {} }
+  recognizer = null; updateHud(); renderSystem();
+}
+function startVoice(mode) {
+  var Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Ctor) {
+    S.micError = "Speech recognition isn't available in this browser — type commands instead.";
+    updateHud(); toast(S.micError);
+    return;
+  }
+  if (recognizer) { try { recognizer.stop(); } catch (e) {} }
+  var rec = new Ctor();
+  rec.lang = "en-US";
+  rec.continuous = mode === "wake";
+  rec.interimResults = true;
+  S.voiceMode = mode; S.micError = "";
+  rec.onresult = function (event) {
+    for (var i = event.resultIndex; i < event.results.length; i++) {
+      var result = event.results[i];
+      if (!result) continue;
+      var text = result[0].transcript.trim();
+      if (!text) continue;
+      S.listening = true; updateHud();
+      if (!result.isFinal) continue;
+      if (mode === "ptt") { handleUserText(text); stopVoice(); return; }
+      var lower = text.toLowerCase();
+      var wakeIdx = lower.indexOf("jarvis");
+      if (awaitingCommand) {
+        awaitingCommand = false; handleUserText(text);
+      } else if (wakeIdx >= 0) {
+        var after = text.slice(wakeIdx + 6).replace(/^[\s,.:!]+/, "");
+        if (after.length > 1) handleUserText(after);
+        else { awaitingCommand = true; say("Yes, sir?"); blip(1040, 0.08); }
+      }
+    }
+  };
+  rec.onerror = function (e) {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      S.micError = embedded
+        ? "Microphone blocked — embedded pages may not get mic access. Open this link in its own Chrome tab, or type commands."
+        : "Microphone blocked. Click the mic/tune icon in Chrome's address bar, allow the microphone, then try again. Typing works meanwhile.";
+      toast(S.micError); stopVoice();
+    } else if (e.error === "no-speech" && mode === "ptt") {
+      S.micError = "Didn't catch that — tap Talk and speak again.";
+      stopVoice();
+    }
+    updateHud();
+  };
+  rec.onend = function () {
+    S.listening = false;
+    if (S.voiceMode === "wake") {
+      setTimeout(function () {
+        if (S.voiceMode === "wake") { try { rec.start(); S.listening = true; } catch (e) {} updateHud(); }
+      }, 350);
+    } else if (S.voiceMode === "ptt") {
+      stopVoice();
+    }
+    updateHud();
+  };
+  recognizer = rec;
+  try {
+    rec.start(); S.listening = true; blip(920, 0.07);
+  } catch (e) {
+    S.micError = "Couldn't start the microphone listener. Try again.";
+    stopVoice();
+  }
+  updateHud(); renderSystem();
+}
+
+/* ---------- mouse / touch fallback ---------- */
+var PTR = { pointers: {}, count: 0, dragId: null, offset: [0, 0], rotating: false,
+  lastX: 0, lastY: 0, pinchDist: 0, pinchScale: 1, pinchAngle: 0, pinchRotY: 0 };
+function ptrList() {
+  return Object.keys(PTR.pointers).map(function (k) { return PTR.pointers[k]; });
+}
+glCanvas.addEventListener("pointerdown", function (e) {
+  if (!renderer) return;
+  glCanvas.setPointerCapture(e.pointerId);
+  PTR.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+  PTR.count = ptrList().length;
+  PTR.lastX = e.clientX; PTR.lastY = e.clientY;
+  if (PTR.count === 2) {
+    var pts = ptrList();
+    PTR.pinchDist = Math.max(24, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+    PTR.pinchAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+    var sel = getSelected();
+    PTR.pinchScale = sel ? sel.scale : 1;
+    PTR.pinchRotY = sel ? sel.rotY : 0;
+    PTR.dragId = null;
+    return;
+  }
+  var near = nearestInstance(e.clientX, e.clientY, 300);
+  if (near) {
+    if (S.selectedId !== near.id) selectInstance(near.id);
+    near.spin = false;
+    PTR.dragId = near.id;
+    PTR.rotating = e.shiftKey || e.button === 2;
+    var world = renderer.unproject(e.clientX, e.clientY, near.pos[2]);
+    PTR.offset = [near.pos[0] - world[0], near.pos[1] - world[1]];
+    blip(880, 0.05);
+  } else {
+    PTR.dragId = null;
+  }
+});
+glCanvas.addEventListener("pointermove", function (e) {
+  if (!renderer || !PTR.pointers[e.pointerId]) return;
+  PTR.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+  var pts = ptrList();
+  if (pts.length === 2) {
+    var sel = getSelected();
+    if (sel) {
+      var dist = Math.max(24, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      var angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+      sel.scale = Math.max(0.18, Math.min(4.2, PTR.pinchScale * (dist / PTR.pinchDist)));
+      sel.rotY = PTR.pinchRotY - C.angleDelta(angle, PTR.pinchAngle);
+      sel.spin = false;
+    }
+    return;
+  }
+  if (PTR.dragId === null) return;
+  var inst = null;
+  S.instances.forEach(function (i) { if (i.id === PTR.dragId) inst = i; });
+  if (!inst) return;
+  if (PTR.rotating) {
+    inst.rotY += (e.clientX - PTR.lastX) * 0.012;
+    inst.rotX = Math.max(-1.1, Math.min(1.1, inst.rotX + (e.clientY - PTR.lastY) * 0.008));
+  } else {
+    var world = renderer.unproject(e.clientX, e.clientY, inst.pos[2]);
+    inst.pos = [world[0] + PTR.offset[0], world[1] + PTR.offset[1], inst.pos[2]];
+  }
+  PTR.lastX = e.clientX; PTR.lastY = e.clientY;
+});
+function ptrUp(e) {
+  delete PTR.pointers[e.pointerId];
+  if (!ptrList().length) PTR.dragId = null;
+}
+glCanvas.addEventListener("pointerup", ptrUp);
+glCanvas.addEventListener("pointercancel", ptrUp);
+glCanvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+glCanvas.addEventListener("wheel", function (e) {
+  var sel = getSelected();
+  if (!sel) return;
+  e.preventDefault();
+  sel.scale = Math.max(0.18, Math.min(4.2, sel.scale * (e.deltaY < 0 ? 1.09 : 0.92)));
+}, { passive: false });
+
+/* ---------- render loop: adaptive resolution, capped particles ---------- */
+var ringGeo = null, dotGeo = null;
+var DUST = 130, dustSeeds = [];
+for (var di = 0; di < DUST; di++) {
+  dustSeeds.push({
+    x: Math.sin(di * 12.9898) * 4.4, y: Math.cos(di * 78.233) * 2.4,
+    z: -3.5 - ((di * 37) % 50) / 9, speed: 0.05 + ((di * 13) % 10) / 160, phase: di * 0.7,
+  });
+}
+var fpsState = { last: performance.now(), ema: 0, lastUi: 0, lastAdapt: 0 };
+var lastSend = 0, sending = false;
+var lastStrokeName = null;
+function frame() {
+  requestAnimationFrame(frame);
+  if (!renderer) return;
+  var now = performance.now();
+  var t = (now - loopStart) / 1000;
+  var dtMs = now - fpsState.last;
+  fpsState.last = now;
+  if (dtMs > 0 && dtMs < 250) fpsState.ema = fpsState.ema ? fpsState.ema * 0.92 + (1000 / dtMs) * 0.08 : 1000 / dtMs;
+  if (now - fpsState.lastUi > 600) {
+    fpsState.lastUi = now;
+    S.fps = Math.round(fpsState.ema);
+    updateHud();
+    var pv = $("perfVal");
+    if (pv) pv.textContent = S.fps + " FPS · " + S.pixelRatio.toFixed(2) + "× res";
+  }
+  var caps = { auto: Math.min(window.devicePixelRatio || 1, 1.5),
+    high: Math.min(window.devicePixelRatio || 1, 1.75), balanced: 1, performance: 0.7 };
+  if (S.quality === "auto") {
+    if (now - fpsState.lastAdapt > 2400) {
+      fpsState.lastAdapt = now;
+      if (fpsState.ema < 27 && S.pixelRatio > 0.6)
+        S.pixelRatio = Math.max(0.6, S.pixelRatio - 0.2);
+      else if (fpsState.ema > 52 && S.pixelRatio < caps.auto)
+        S.pixelRatio = Math.min(caps.auto, S.pixelRatio + 0.15);
+    }
+  } else {
+    S.pixelRatio = caps[S.quality];
+  }
+  renderer.resize(window.innerWidth, window.innerHeight, S.pixelRatio);
+  var hw = Math.round(window.innerWidth * S.pixelRatio);
+  var hh = Math.round(window.innerHeight * S.pixelRatio);
+  if (handCanvas.width !== hw || handCanvas.height !== hh) {
+    handCanvas.width = hw; handCanvas.height = hh;
+  }
+  // Feed frames to tracking, throttled; never block rendering or the feed.
+  var trackInterval = S.quality === "performance" ? 66 : 40;
+  if (handsModel && S.camera === "live" && video.readyState >= 2 && !sending &&
+      now - lastSend > trackInterval) {
+    sending = true; lastSend = now;
+    var p = handsModel.send({ image: video });
+    if (p && p.then) p.then(function () { sending = false; }, function () { sending = false; });
+    else sending = false;
+  }
+  var items = [], clipX = null;
+  var dt = Math.min(0.05, dtMs / 1000);
+  S.instances.forEach(function (inst) {
+    var model = MODEL_MAP.get(inst.modelKey);
+    if (!model) return;
+    inst.explode += (inst.explodeTarget - inst.explode) * Math.min(1, dt * 5.5);
+    if (Math.abs(inst.explodeTarget - inst.explode) < 0.002) inst.explode = inst.explodeTarget;
+    if (inst.spin && inst.explodeTarget === 0) inst.rotY += dt * 0.22;
+    var age = (now - inst.bornAt) / 1000;
+    var mat = Math.min(1, age / 0.55);
+    var ease = 1 - Math.pow(1 - mat, 3);
+    var pulse = inst.modelKey === "heart"
+      ? 1 + Math.pow(Math.max(0, Math.sin(t * 4.4)), 3) * 0.055 : 1;
+    var s = inst.scale * (0.55 + 0.45 * ease) * pulse;
+    var bob = Math.sin(t * 1.3 + inst.id * 1.7) * 0.045;
+    var instanceMatrix = C.compose([inst.pos[0], inst.pos[1] + bob, inst.pos[2]],
+      [inst.rotX, inst.rotY, 0], [s, s, s]);
+    var isSel = inst.id === S.selectedId, isHov = inst.id === S.hoveredId;
+    if (inst.cross && isSel) clipX = inst.pos[0];
+    var ringR = 1.18 * s * (1 + inst.explode * 0.55);
+    items.push({
+      geometry: ringGeo,
+      matrix: C.compose([inst.pos[0], inst.pos[1] - 1.02 * s + bob * 0.4, inst.pos[2]],
+        [0, 0, 0], [ringR, ringR, ringR]),
+      opacity: (isSel ? 0.85 : 0.4) * ease, wireframe: false,
+      glow: isSel ? 0.7 : 0.15, additive: true,
+    });
+    var orbitA = t * 1.6 + inst.id;
+    items.push({
+      geometry: dotGeo,
+      matrix: C.compose([inst.pos[0] + Math.cos(orbitA) * ringR,
+        inst.pos[1] - 1.02 * s + bob * 0.4, inst.pos[2] + Math.sin(orbitA) * ringR],
+        [0, 0, 0], [1, 1, 1]),
+      opacity: 0.9 * ease, wireframe: false, glow: 0.8, additive: true,
+    });
+    model.parts.forEach(function (part) {
+      if (inst.hiddenParts[part.id]) return;
+      if (inst.hideShell && part.shell) return;
+      var anim = part.animate ? part.animate(t) : {};
+      var ap = anim.pos || [0, 0, 0];
+      var partPos = [ap[0] + part.explode[0] * inst.explode,
+        ap[1] + part.explode[1] * inst.explode,
+        ap[2] + part.explode[2] * inst.explode];
+      var partMatrix = C.compose(partPos, anim.rot || [0, 0, 0], anim.scale || [1, 1, 1]);
+      var isolated = inst.isolatedPart !== null && inst.isolatedPart !== part.id;
+      items.push({
+        geometry: C.partGeometry(inst.modelKey, part),
+        matrix: C.matMultiply(instanceMatrix, partMatrix),
+        opacity: (inst.transparent ? 0.34 : isolated ? 0.13 : 0.97) * ease,
+        wireframe: inst.wireframe,
+        glow: isSel ? 0.45 : isHov ? 0.65 : 0.08,
+        clip: inst.cross && isSel,
+      });
+    });
+  });
+  var particleSets = [];
+  var dust = new Float32Array(DUST * 3);
+  dustSeeds.forEach(function (seed, i) {
+    dust[i * 3] = seed.x + Math.sin(t * seed.speed * 4 + seed.phase) * 0.25;
+    dust[i * 3 + 1] = seed.y + Math.sin(t * seed.speed * 3 + seed.phase * 2) * 0.18;
+    dust[i * 3 + 2] = seed.z;
+  });
+  particleSets.push({ positions: dust, color: C.hexColor("#22d3ee"), size: 0.55, opacity: 0.4 });
+  if (S.bloodFlow) {
+    var heart = null;
+    S.instances.forEach(function (i) { if (i.modelKey === "heart") heart = i; });
+    if (heart) {
+      var N = 90, red = new Float32Array(N * 3), blue = new Float32Array(N * 3);
+      for (var bi = 0; bi < N; bi++) {
+        var ph = (bi / N + t * 0.14) % 1, a = ph * Math.PI * 2, r = 1.05 * heart.scale;
+        red[bi * 3] = heart.pos[0] + Math.cos(a) * r;
+        red[bi * 3 + 1] = heart.pos[1] + Math.sin(a) * r * 0.78;
+        red[bi * 3 + 2] = heart.pos[2] + Math.sin(a * 2) * 0.22;
+        var bp = (bi / N + t * 0.14 + 0.5) % 1, ba = bp * Math.PI * 2;
+        blue[bi * 3] = heart.pos[0] + Math.cos(ba) * r * 0.82;
+        blue[bi * 3 + 1] = heart.pos[1] + Math.sin(ba) * r * 0.66;
+        blue[bi * 3 + 2] = heart.pos[2] - Math.sin(ba * 2) * 0.22;
+      }
+      particleSets.push({ positions: red, color: C.hexColor("#ef4444"), size: 1.15, opacity: 0.95 });
+      particleSets.push({ positions: blue, color: C.hexColor("#3b82f6"), size: 1.15, opacity: 0.95 });
+    }
+  }
+  renderer.draw(items, particleSets, t, clipX);
+  // Hand skeleton overlay.
+  var hctx = handCanvas.getContext("2d");
+  if (hctx) {
+    hctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+    var hd = S.handsData;
+    if (now - hd.at < 450 && hd.landmarks.length) {
+      var conns = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+        [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+      hd.landmarks.forEach(function (lm) {
+        hctx.strokeStyle = "rgba(34,211,238,0.75)";
+        hctx.lineWidth = 2 * S.pixelRatio;
+        hctx.beginPath();
+        conns.forEach(function (pair) {
+          var pa = lm[pair[0]], pb = lm[pair[1]];
+          if (!pa || !pb) return;
+          hctx.moveTo((1 - pa.x) * handCanvas.width, pa.y * handCanvas.height);
+          hctx.lineTo((1 - pb.x) * handCanvas.width, pb.y * handCanvas.height);
+        });
+        hctx.stroke();
+        hctx.fillStyle = "rgba(165,243,252,0.95)";
+        lm.forEach(function (p) {
+          hctx.beginPath();
+          hctx.arc((1 - p.x) * handCanvas.width, p.y * handCanvas.height,
+            2.6 * S.pixelRatio, 0, Math.PI * 2);
+          hctx.fill();
+        });
+      });
+    }
+  }
+  // Projected labels for the selected object.
+  var sel = getSelected();
+  var selModel = sel && MODEL_MAP.get(sel.modelKey);
+  if (sel && selModel) {
+    var np = renderer.project([sel.pos[0], sel.pos[1] + 1.45 * sel.scale, sel.pos[2]]);
+    if (np) {
+      nameLabel.style.transform = "translate(-50%,-100%) translate(" + np.x + "px," + np.y + "px)";
+      nameLabel.style.opacity = "1";
+    } else nameLabel.style.opacity = "0";
+    var bob2 = Math.sin(t * 1.3 + sel.id * 1.7) * 0.045;
+    var selMatrix = C.compose([sel.pos[0], sel.pos[1] + bob2, sel.pos[2]],
+      [sel.rotX, sel.rotY, 0], [sel.scale, sel.scale, sel.scale]);
+    selModel.parts.forEach(function (part) {
+      var el = partLabelEls[part.id];
+      if (!el) return;
+      if (sel.explode <= 0.3 || sel.hiddenParts[part.id] || (sel.hideShell && part.shell)) {
+        el.style.opacity = "0"; el.style.pointerEvents = "none"; return;
+      }
+      var anim = part.animate ? part.animate(t) : {};
+      var ap = anim.pos || [0, 0, 0];
+      var local = [ap[0] + part.explode[0] * sel.explode,
+        ap[1] + part.explode[1] * sel.explode,
+        ap[2] + part.explode[2] * sel.explode];
+      var m = selMatrix;
+      var world = [
+        m[0] * local[0] + m[4] * local[1] + m[8] * local[2] + m[12],
+        m[1] * local[0] + m[5] * local[1] + m[9] * local[2] + m[13],
+        m[2] * local[0] + m[6] * local[1] + m[10] * local[2] + m[14],
+      ];
+      var p = renderer.project(world);
+      if (p) {
+        el.style.transform = "translate(-50%,-130%) translate(" + p.x + "px," + p.y + "px)";
+        el.style.opacity = String(Math.min(1, (sel.explode - 0.3) * 2.2));
+        el.style.pointerEvents = "auto";
+      } else {
+        el.style.opacity = "0"; el.style.pointerEvents = "none";
+      }
+    });
+  } else {
+    nameLabel.style.opacity = "0";
+  }
+  // Four-stroke banner.
+  var hasEngine = S.instances.some(function (i) { return i.modelKey === "engine"; });
+  var banner = $("strokeBanner");
+  if (hasEngine && S.engineering) {
+    var st = C.engineStroke(t);
+    if (st.name !== lastStrokeName) {
+      lastStrokeName = st.name;
+      $("strokeName").textContent = "FOUR-STROKE · " + st.name;
+      $("strokeDesc").textContent = st.desc;
+    }
+    banner.classList.add("on");
+  } else {
+    banner.classList.remove("on");
+    lastStrokeName = null;
+  }
+}
+
+/* ---------- wiring + init ---------- */
+$("startBtn").addEventListener("click", function () { startCamera(); });
+$("retryBtn").addEventListener("click", function () {
+  $("errorOverlay").classList.add("hidden");
+  startCamera();
+});
+$("previewBtn").addEventListener("click", enterPreview);
+$("errPreviewBtn").addEventListener("click", enterPreview);
+$("camToggle").addEventListener("click", function () {
+  if (S.camera === "live") stopCamera();
+  else startCamera();
+});
+$("pttBtn").addEventListener("click", function () {
+  if (S.voiceMode === "ptt") stopVoice(); else startVoice("ptt");
+});
+$("wakeBtn").addEventListener("click", function () {
+  if (S.voiceMode === "wake") { stopVoice(); toast("Wake listening off."); }
+  else { startVoice("wake"); toast("Wake listening on — say “Hey JARVIS…”"); }
+});
+$("muteBtn").addEventListener("click", function () {
+  S.muted = !S.muted;
+  if (S.muted && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  updateHud();
+});
+function sendCommand() {
+  var input = $("cmdInput");
+  var text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  handleUserText(text);
+}
+$("sendBtn").addEventListener("click", sendCommand);
+$("cmdInput").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") sendCommand();
+});
+window.addEventListener("resize", function () {
+  ["system", "objects", "jarvis"].forEach(function (id) {
+    var p = panels[id];
+    p.x = Math.max(-p.w + 90, Math.min(window.innerWidth - 70, p.x));
+    p.y = Math.max(44, Math.min(window.innerHeight - 60, p.y));
+    applyPanel(id);
+  });
+});
+window.addEventListener("beforeunload", function () {
+  if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
+  if (recognizer) { try { recognizer.stop(); } catch (e) {} }
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+});
+
+renderer = new C.HologramRenderer(glCanvas);
+(function buildRingDot() {
+  var b1 = new C.GeoBuilder();
+  b1.torus(1, 0.016, [0, 0, 0], C.hexColor("#22d3ee"), [Math.PI / 2, 0, 0]);
+  ringGeo = b1.build();
+  var b2 = new C.GeoBuilder();
+  b2.sphere(0.045, [0, 0, 0], C.hexColor("#a5f3fc"));
+  dotGeo = b2.build();
+})();
+if (embedded) {
+  $("embedNote").style.display = "block";
+  $("allowStep").innerHTML = "Right now this page is <b>embedded</b> inside another app, where Chrome " +
+    "may block the camera with no Allow prompt. For the camera, open this page's link directly in a " +
+    "Chrome tab first (copy-paste the link), then tap Start and Allow there.";
+}
+applyAllPanels();
+spawnModel("apple");
+S.transcript.push({ id: nextId++, who: "jarvis",
+  text: "Good day. Tap Start JARVIS and allow the camera — your room becomes the workspace. " +
+    "Then say “Hey JARVIS, give me a Lamborghini”, grab it with a closed fist, spread two hands " +
+    "to resize, and tell me to reverse engineer it." });
+renderSystem(); renderObjects(); renderTranscript(); updateHud();
+requestAnimationFrame(frame);
+// Auto-start only when camera permission was already granted — never surprise-prompt.
+refreshPermission().then(function (st) {
+  renderSystem();
+  if (st && st.state === "granted" && S.camera === "idle") startCamera();
+});
+
+// Small test/inspection hook (also handy in DevTools).
+window.__jarvis = {
+  core: C, state: S, command: handleUserText, spawn: spawnModel,
+  startCamera: startCamera, preview: enterPreview,
+  summary: function () {
+    return {
+      camera: S.camera, tracking: S.tracking, embedded: embedded,
+      models: MODELS.length,
+      instances: S.instances.map(function (i) {
+        return { label: i.label, explode: i.explodeTarget, scale: +i.scale.toFixed(2) };
+      }),
+      selected: getSelected() ? getSelected().label : null,
+      engineering: S.engineering, fps: S.fps,
+      renderer: !!(renderer && renderer.supported),
+    };
+  },
+};
+})();
+</script>
+</body>
+</html>
